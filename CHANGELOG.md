@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.9.1...v0.9.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **monitoring-node:** stop replacing the node while it is stopped ([#29](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/29)) ([26f1914](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/commit/26f1914ab7fc142809f604ac760885a1f95e4987))
+
 ## [0.9.1](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.9.0...v0.9.1) (2026-11-23)
 
 
