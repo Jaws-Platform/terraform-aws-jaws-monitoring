@@ -69,6 +69,13 @@ replaces the instance; the new one reattaches the data volume and carries
 on. Container images are pinned by digest; a version bump is a bundle
 change, not an instance replacement.
 
+Being stopped does not replace the instance, so a plan or an apply made in
+the node's [off-hours](#off-hours) is the same as one made while it runs. A
+stopped instance has no public IP, and the AWS provider reads
+`associate_public_ip_address` back as `false` from that, which would force a
+replacement. Up to 0.9.1, every plan made while the node was stopped proposed
+one. The module now ignores that read-back.
+
 ## Before the first apply
 
 Set the two SecureString parameters `grafana_admin` names, the admin user

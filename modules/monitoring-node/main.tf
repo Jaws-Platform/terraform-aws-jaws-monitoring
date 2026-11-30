@@ -84,6 +84,16 @@ resource "aws_instance" "this" {
   }
 
   tags = local.tags
+
+  lifecycle {
+    # The AWS provider reads associate_public_ip_address back from whether the
+    # primary network interface has a public IP right now, not from how the
+    # instance was launched. A stopped instance has released its public IP, so
+    # every plan made while the node is stopped (outside the schedule's hours)
+    # reads false, and the attribute forces replacement. It is always true
+    # here, set at launch and never changed, so the read-back is ignored.
+    ignore_changes = [associate_public_ip_address]
+  }
 }
 
 resource "aws_ssm_parameter" "config_bundle" {
