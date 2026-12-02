@@ -158,7 +158,7 @@ q 'truncate cost.lines, cost.run_events, cost.loads' > /dev/null
 rm -rf "$bucket/normalized"
 docker exec -i "$container" psql -U monitoring -d cost -X -q -v ON_ERROR_STOP=1 < "$here/cost_model_rows.sql" > /dev/null
 budgets() { # <projects json>
-  printf '{"bucket": "acme-billing", "prefix": "normalized", "providers": ["aws", "databricks"], "run_join_tags": ["RunId", "TaskId"], "budgets": {"total": 400, "projects": %s, "accounts": {"production": 1000}}}' "$1" \
+  printf '{"bucket": "acme-billing", "prefix": "normalized", "providers": ["aws", "databricks"], "run_join_tags": ["RunId", "TaskId"], "budgets": {"total": 400, "providers": {"aws": 350, "databricks": 80}, "projects": %s, "accounts": {"production": 1000}}}' "$1" \
     > "$root/data/config/current/cost-sync/config.json"
 }
 budgets '{"alpha": 300, "gamma": 50}'
@@ -197,6 +197,20 @@ expect budgets "the account" "$(at "$now" "select round(budget::numeric) from co
 expect budgets "gamma" "$(at "$now" "select concat_ws(' ', round(mtd::numeric, 2), round(used_percent::numeric, 2)) from cost.month_to_date where scope = 'project' and name = 'gamma'")" "0.00 0.00"
 expect budgets "the total" "$(at "$now" "select round(budget::numeric) from cost.month_to_date where scope = 'total'")" 400
 echo "cost sync (postgres): budgets_match_by_id_or_name_and_show_with_no_spend"
+
+# provider_budgets_partition_the_total
+expect providers "aws" "$(at "$now" "select concat_ws(' ', budget_key, round(budget::numeric), round(mtd::numeric, 2)) from cost.month_to_date where scope = 'provider' and name = 'aws'")" "provider/aws 350 282.60"
+expect providers "databricks" "$(at "$now" "select concat_ws(' ', budget_key, round(budget::numeric), round(mtd::numeric, 2)) from cost.month_to_date where scope = 'provider' and name = 'databricks'")" "provider/databricks 80 97.00"
+expect providers "their sum" "$(at "$now" "select round(sum(mtd) filter (where scope = 'provider')::numeric, 2) = round(sum(mtd) filter (where scope = 'total')::numeric, 2) from cost.month_to_date")" t
+expect providers "rules" "$(at "$now" "select string_agg(name || '=' || round(used_percent::numeric, 2), ',' order by name) from cost.month_to_date where scope = 'provider' and budget is not null")" "aws=80.74,databricks=121.25"
+echo "cost sync (postgres): provider_budgets_partition_the_total"
+
+# budget_daily_keys_each_budget_as_it_names_it
+expect budget_daily "keys" "$(at "$now" "select string_agg(distinct budget_key, ',' order by budget_key) from cost.budget_daily")" "account/production,project/alpha,provider/aws,provider/databricks,total/total"
+expect budget_daily "the month" "$(at "$now" "select string_agg(budget_key || '=' || round(s::numeric, 2), ',' order by budget_key) from (select budget_key, sum(spend) as s from cost.budget_daily where day >= cost.month_start() group by 1) x")" "account/production=282.60,project/alpha=230.00,provider/aws=282.60,provider/databricks=97.00,total/total=379.60"
+expect budget_daily "the month to date agrees" "$(at "$now" "select bool_and(abs(m.mtd - d.s) < 0.001) from cost.month_to_date m join (select budget_key, sum(spend) as s from cost.budget_daily where day >= cost.month_start() group by 1) d using (budget_key)")" t
+expect budget_daily "partial days" "$(at "$now" "select string_agg(day::text || '=' || complete, ',' order by day) from cost.budget_daily where budget_key = 'project/alpha' and day >= '2026-11-18'")" "2026-11-18=true,2026-11-21=false"
+echo "cost sync (postgres): budget_daily_keys_each_budget_as_it_names_it"
 
 # a_new_project_is_not_an_anomaly_of_infinity
 expect anomaly "alpha" "$(at "$now" "select concat_ws(' ', day, round(median14::numeric, 2), round(ratio::numeric, 2), round(excess::numeric, 2)) from cost.anomalies where kind = 'project' and name = 'alpha'")" "2026-11-21 10.00 5.00 40.00"
@@ -247,7 +261,7 @@ BEGIN
 END \$\$;
 SELECT pg_temp.lines_read('SELECT * FROM $1');"
 }
-for view in cost.month_to_date cost.anomalies cost.untagged_new cost.as_of; do
+for view in cost.month_to_date cost.anomalies cost.untagged_new cost.as_of "cost.budget_daily WHERE day >= cost.month_start()"; do
   got="$(read_rows "$view")"
   [ "$got" -lt 1000 ] || fail "the_model_reads_only_its_window: $view read $got rows of cost.lines"
 done

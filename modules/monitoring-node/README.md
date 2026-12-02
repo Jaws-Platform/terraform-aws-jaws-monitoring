@@ -111,7 +111,7 @@ boot). Tiles turn yellow and red, and graphs draw dashed lines, at the same
 numbers the alert rules use.
 
 The alert rules (folder `Monitoring`, label `area = host`), with their
-defaults:
+defaults (any of them can be turned off: see Turning rules off):
 
 | Rule | Warning | Critical | Waits | `thresholds` |
 |---|---|---|---|---|
@@ -138,7 +138,11 @@ left firing with its old numbers.
 
 ### Thresholds
 
-Override any of them; the rest keep their defaults:
+Override any of them; the rest keep their defaults. The budget levels are
+percentages of each budget, the same for every budget, and may be over 100:
+`budget_spent_percent` (month to date: warning 80, critical 100) and
+`budget_forecast_percent` (the month-end forecast: warning 100). They also
+colour the budget tiles and gauges and draw the budget charts' level lines.
 
 ```hcl
 thresholds = {
@@ -240,12 +244,34 @@ schedule = {
 - Jaws's 08:00 to midnight saves a third of the instance and IPv4 costs; the
   disks are billed either way.
 
+### Turning rules off
+
+`alerts` turns rules off by name: every rule is on unless set `false`. A rule
+turned off is deleted from Grafana, as a rule that stops applying is, not
+left silenced; setting it `true` again, or removing it, recreates it. Both
+severities of a rule go together: to turn off only one, raise its threshold.
+
+```hcl
+alerts = {
+  budget_forecast = false
+}
+```
+
+The names are the rules' keys in snake case: `cpu`, `cpu_credits`, `memory`,
+`swap`, `oom_kill`, `disk`, `disk_full`, `inodes`, `prometheus_history`,
+`target_down`, `container_restarts`, `tls_expiry`, `rule_eval_failures`,
+`os_release`; `cost_sync_late`, `normalizer_late`, `normalizer_failed`,
+`aws_charges_stale`, `databricks_stale`, `task_run_overdue`,
+`task_run_over_ceiling`; `budget_forecast`, `budget_spent`, `anomaly` and
+`untagged_new`. Any other name fails the plan, so a typo never leaves an
+alert on.
+
 ### Silences
 
 Rules are provisioned, so they are read-only in Grafana; to change one for
-good, change its threshold. Silences are allowed: before a planned
-expensive run or a maintenance, silence the rule under **Alerting →
-Silences**, with an end time.
+good, change its threshold, or turn it off with `alerts`. Silences are
+allowed: before a planned expensive run or a maintenance, silence the rule
+under **Alerting → Silences**, with an end time.
 
 ### More dashboards and rules
 
@@ -292,14 +318,28 @@ cost = {
   # providers         = ["aws", "databricks"]   # which freshness alerts apply
   # run_join_tags     = ["RunId", "TaskId"]     # the tags a run's cost rows carry
   budgets = {                                  # monthly, in USD
-    total    = 100
-    projects = { braveheart = 60 }
-    accounts = { production = 80 }             # by account id or name
+    providers = { aws = 80, databricks = 20 }  # each a provider in providers
+    # total   = 100                            # without it, the providers' sum
+    projects  = { braveheart = 60 }
+    accounts  = { production = 80 }            # by account id or name
   }
   # anomaly_floor_usd = 2                      # a day must also be this much over its norm
   # databricks_workspace_tag = "Workspace"     # names a workspace on its AWS rows (the all-in)
 }
 ```
+
+**Budgets** are monthly, in USD, each its own alert instance labelled by
+scope and name (`provider/aws`, `total/total`, `project/braveheart`), so an
+alert says which budget crossed.
+
+- `providers` budgets each provider in `providers`; a provider not there
+  can't take one. Provider spend partitions the total: the normalizer leaves
+  Databricks charges billed through AWS Marketplace out of the AWS rows, so
+  nothing counts twice.
+- `total` is optional. Without it, and with provider budgets, the total
+  budget is the providers' sum, so the total alerts too. Given, it is used as
+  is: one below the sum caps the whole, tighter than its parts. With neither,
+  there is no total budget.
 
 **cost-sync** (a systemd timer, at boot and every 30 minutes) loads the
 billing-normalizer's CSV twins (`data.csv.gz`).
@@ -331,7 +371,8 @@ sudo docker exec -it monitoring-postgres-1 psql -U monitoring -d cost
 | `cost.task_run_costs` | each run's billed cost: the cost rows that carry its join tags, in any key form |
 | `cost.loads`, `cost.normalizer_runs` | what was loaded, and the normalizer runs seen |
 | `cost.daily` | spend per UTC day, provider, account, project (`(untagged)` without one), environment, component, service and charge category, with whether the day is `complete` and whether it is a `long_period` charge |
-| `cost.month_to_date` | per scope (`total`, each project, each account): month to date, the forecast, the budget, and both as a share of it |
+| `cost.month_to_date` | per scope (`total`, each provider, each project, each account): month to date, the forecast, the budget, both as a share of it, and the budget's `budget_key` (`<scope>/<name>`) |
+| `cost.budget_daily` | each budget's spend per UTC day, by its `budget_key` (an account budget by the id or name it gives), with whether the day is `complete` |
 | `cost.anomalies` | each of the last three days' spend per total, project and service against the median of the 14 complete days before it |
 | `cost.untagged`, `cost.untagged_new` | untagged spend (tax and credits aside), and each account and service's first untagged day and spend since; `is_new` when that day is the newest or the day before |
 | `cost.budgets`, `cost.as_of` | the budgets from the `cost` input (rewritten every run), and the newest complete day |
@@ -368,8 +409,8 @@ SQL on the cost database, one alert per row:
 
 | Rule | Warning | Critical | Set by |
 |---|---|---|---|
-| Budget: month-end forecast | over 100 % of a budget | | `cost.budgets` |
-| Budget: month to date | | over 100 % of a budget | `cost.budgets` |
+| Budget: month-end forecast | over 100 % of a budget | | `cost.budgets`, `thresholds.budget_forecast_percent` |
+| Budget: month to date | over 80 % of a budget | over 100 % of a budget | `cost.budgets`, `thresholds.budget_spent_percent` |
 | Daily spend anomaly (the total and each project): each of the last three days with data against the median of its 14 complete days before, and over `anomaly_floor_usd` above it. One alert per day judged, so a provider that reports a day late (Databricks) is judged when its day lands | 2× | 4× | `thresholds.anomaly_ratio`, `cost.anomaly_floor_usd` |
 | New untagged spend: an account and service with none in the 14 days before, over the threshold since it started (on the newest day or the day before, so a charge that starts late in a day still counts its next whole day) | over $0.50 | | `thresholds.untagged_daily_usd` |
 
@@ -385,6 +426,22 @@ date, forecast and spend against the total budget, yesterday, the month-on-
 month change, untagged spend and the newest complete day. Below them, the
 trend, where the money goes, the budgets, the biggest movers and the
 untagged spend.
+
+The Budgets row charts the budgets its **Budget** picker chooses (the total
+and the providers by default), one set per budget, with the month-to-date
+warning and critical levels (`budget_spent_percent` of the budget) as dashed
+yellow and red lines:
+
+- **this month against the budget**: the running spend by day of the month,
+  dotted over days not yet complete, then the forecast, dashed, from today's
+  spend to the month-end forecast;
+- **month over month**: each of the last 12 months' spend, with this month's
+  forecast as a lighter bar. Budgets are kept as today's values only, so past
+  months are drawn against today's budget;
+- **budget used, every budget**: spend and forecast as a share of each
+  budget, coloured at the configured levels.
+
+The budgets table stays below them.
 
 Every multi-value filter's "All" is `'__all'`, so a filter with no values
 yet (a new node) never breaks a panel.
@@ -543,7 +600,8 @@ module "monitoring_node" {
 | subnet\_id | A public subnet for the node. The data volume is created in its availability zone, so moving the node to another zone means a new volume. | `string` | n/a | yes |
 | vpc\_id | The VPC of the node's subnet. | `string` | n/a | yes |
 | acme\_email | Optional contact address for Let's Encrypt. | `string` | `null` | no |
-| cost | The cost data, read from the billing bucket's normalized/ layer (the billing-normalizer's CSV twins): bucket, the normalizer's prefix, the providers expected there (for the staleness alerts), the tags a task run's cost rows are joined on, monthly budgets in USD (total, per project, per account by id or name), the anomaly floor (the day's spend must also be this many USD over its 14-day median), and the tag whose value names a Databricks workspace on its AWS resources (the all-in cost; it must be an active cost allocation tag). null for a host-only node. With it, cost-sync keeps the cost database on the node and Grafana reads it. | <pre>object({<br/>    bucket            = string<br/>    normalized_prefix = optional(string, "normalized")<br/>    providers         = optional(set(string), ["aws", "databricks"])<br/>    run_join_tags     = optional(list(string), ["RunId", "TaskId"])<br/>    budgets = optional(object({<br/>      total    = optional(number)<br/>      projects = optional(map(number), {})<br/>      accounts = optional(map(number), {})<br/>    }), {})<br/>    anomaly_floor_usd        = optional(number, 2)<br/>    databricks_workspace_tag = optional(string, "Workspace")<br/>  })</pre> | `null` | no |
+| alerts | Alert rules to turn off: a rule's key in snake case (see the README, such as budget\_forecast or untagged\_new) to false. Every rule is on unless set false, and both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; setting it true again, or removing it, recreates it. | `map(bool)` | `{}` | no |
+| cost | The cost data, read from the billing bucket's normalized/ layer (the billing-normalizer's CSV twins): bucket, the normalizer's prefix, the providers expected there (for the staleness alerts), the tags a task run's cost rows are joined on, monthly budgets in USD (per provider, per project, per account by id or name, and a total, which defaults to the providers' sum when they have budgets), the anomaly floor (the day's spend must also be this many USD over its 14-day median), and the tag whose value names a Databricks workspace on its AWS resources (the all-in cost; it must be an active cost allocation tag). null for a host-only node. With it, cost-sync keeps the cost database on the node and Grafana reads it. | <pre>object({<br/>    bucket            = string<br/>    normalized_prefix = optional(string, "normalized")<br/>    providers         = optional(set(string), ["aws", "databricks"])<br/>    run_join_tags     = optional(list(string), ["RunId", "TaskId"])<br/>    budgets = optional(object({<br/>      total     = optional(number)<br/>      providers = optional(map(number), {})<br/>      projects  = optional(map(number), {})<br/>      accounts  = optional(map(number), {})<br/>    }), {})<br/>    anomaly_floor_usd        = optional(number, 2)<br/>    databricks_workspace_tag = optional(string, "Workspace")<br/>  })</pre> | `null` | no |
 | data\_volume\_gb | Size of the data volume: Prometheus, Postgres, Grafana and Caddy's state, kept when the instance is replaced. | `number` | `30` | no |
 | domain | The name Grafana is served at over HTTPS (Caddy, Let's Encrypt). Null: no ingress at all; reach Grafana through a Session Manager port forward. | `string` | `null` | no |
 | extra\_alert\_rules | More alert rules: a name to a Grafana alerting provisioning document (YAML), provisioned as rules-extra-<name>.json. Every rule needs labels area (host, pipeline or cost) and severity (warning or critical). To remove a rule, keep its uid under deleteRules in the same document. | `map(string)` | `{}` | no |
@@ -556,7 +614,7 @@ module "monitoring_node" {
 | schedule | Off-hours: the node runs from on to off on the given days, in timezone (an IANA name), and is stopped otherwise. Whole hours, on before off, off may be 24:00 (midnight at the end of the day), at least 4 hours on, days from mon to sun. Avoid 01:00-03:00, when daylight saving changes. null runs the node all day. | <pre>object({<br/>    timezone = string<br/>    days     = list(string)<br/>    on       = string<br/>    off      = string<br/>  })</pre> | `null` | no |
 | slack | Slack notifications: channels (name => the SSM SecureString parameter holding its incoming-webhook URL) and routes (area => channel; areas are host, pipeline and cost, and host is required, since the root policy uses it). null means no notifications: alerts show in Grafana only. Adding a channel is one webhook parameter and one line here. | <pre>object({<br/>    channels = map(string)<br/>    routes   = map(string)<br/>  })</pre> | `null` | no |
 | snapshots | Daily snapshots of the data volume (AWS Backup), kept `keep` days. Without a schedule they run at time\_utc (HH:MM); with one, an hour after the stop in the schedule's time zone (03:00 when that falls in 01:00-02:59), so they capture disks shut down cleanly. | <pre>object({<br/>    enabled  = optional(bool, false)<br/>    time_utc = optional(string, "03:00")<br/>    keep     = optional(number, 7)<br/>  })</pre> | `{}` | no |
-| thresholds | Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource; cpu\_credits\_percent is of the instance type's maximum balance; container\_restarts counts restarts in 15 minutes; the *\_days are days. prometheus\_history\_days warns only while Prometheus is above prometheus\_size\_percent of its size cap, i.e. when the cap is costing history. | <pre>object({<br/>    cpu_percent               = optional(object({ warning = number, critical = number }), { warning = 60, critical = 85 })<br/>    cpu_credits_percent       = optional(object({ warning = number, critical = number }), { warning = 25, critical = 5 })<br/>    memory_percent            = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    swap_percent              = optional(object({ warning = number, critical = number }), { warning = 25, critical = 75 })<br/>    disk_percent              = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    disk_full_days            = optional(object({ warning = number, critical = number }), { warning = 7, critical = 2 })<br/>    inodes_percent            = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    prometheus_size_percent   = optional(object({ warning = number }), { warning = 85 })<br/>    prometheus_history_days   = optional(object({ warning = number }), { warning = 90 })<br/>    container_restarts        = optional(object({ warning = number, critical = number }), { warning = 1, critical = 3 })<br/>    tls_days                  = optional(object({ warning = number, critical = number }), { warning = 14, critical = 3 })<br/>    os_release_update_days    = optional(object({ warning = number }), { warning = 7 })<br/>    normalizer_hours          = optional(object({ warning = number, critical = number }), { warning = 3, critical = 12 })<br/>    aws_charge_days           = optional(object({ warning = number, critical = number }), { warning = 3, critical = 5 })<br/>    databricks_delivery_hours = optional(object({ warning = number, critical = number }), { warning = 36, critical = 60 })<br/>    cost_sync_hours           = optional(object({ warning = number, critical = number }), { warning = 2, critical = 6 })<br/>    anomaly_ratio             = optional(object({ warning = number, critical = number }), { warning = 2, critical = 4 })<br/>    untagged_daily_usd        = optional(object({ warning = number }), { warning = 0.5 })<br/>  })</pre> | `{}` | no |
+| thresholds | Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource, and budget\_* percentages of each budget (they may be over 100); cpu\_credits\_percent is of the instance type's maximum balance; container\_restarts counts restarts in 15 minutes; the *\_days are days. prometheus\_history\_days warns only while Prometheus is above prometheus\_size\_percent of its size cap, i.e. when the cap is costing history. | <pre>object({<br/>    cpu_percent               = optional(object({ warning = number, critical = number }), { warning = 60, critical = 85 })<br/>    cpu_credits_percent       = optional(object({ warning = number, critical = number }), { warning = 25, critical = 5 })<br/>    memory_percent            = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    swap_percent              = optional(object({ warning = number, critical = number }), { warning = 25, critical = 75 })<br/>    disk_percent              = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    disk_full_days            = optional(object({ warning = number, critical = number }), { warning = 7, critical = 2 })<br/>    inodes_percent            = optional(object({ warning = number, critical = number }), { warning = 70, critical = 90 })<br/>    prometheus_size_percent   = optional(object({ warning = number }), { warning = 85 })<br/>    prometheus_history_days   = optional(object({ warning = number }), { warning = 90 })<br/>    container_restarts        = optional(object({ warning = number, critical = number }), { warning = 1, critical = 3 })<br/>    tls_days                  = optional(object({ warning = number, critical = number }), { warning = 14, critical = 3 })<br/>    os_release_update_days    = optional(object({ warning = number }), { warning = 7 })<br/>    normalizer_hours          = optional(object({ warning = number, critical = number }), { warning = 3, critical = 12 })<br/>    aws_charge_days           = optional(object({ warning = number, critical = number }), { warning = 3, critical = 5 })<br/>    databricks_delivery_hours = optional(object({ warning = number, critical = number }), { warning = 36, critical = 60 })<br/>    cost_sync_hours           = optional(object({ warning = number, critical = number }), { warning = 2, critical = 6 })<br/>    anomaly_ratio             = optional(object({ warning = number, critical = number }), { warning = 2, critical = 4 })<br/>    untagged_daily_usd        = optional(object({ warning = number }), { warning = 0.5 })<br/>    budget_spent_percent      = optional(object({ warning = number, critical = number }), { warning = 80, critical = 100 })<br/>    budget_forecast_percent   = optional(object({ warning = number }), { warning = 100 })<br/>  })</pre> | `{}` | no |
 | zone\_id | The Route 53 hosted zone of `domain`. The node may only upsert its own A record there, at every boot. | `string` | `null` | no |
 
 ## Outputs

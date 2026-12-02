@@ -196,7 +196,7 @@ variable "extra_alert_rules" {
 }
 
 variable "thresholds" {
-  description = "Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource; cpu_credits_percent is of the instance type's maximum balance; container_restarts counts restarts in 15 minutes; the *_days are days. prometheus_history_days warns only while Prometheus is above prometheus_size_percent of its size cap, i.e. when the cap is costing history."
+  description = "Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource, and budget_* percentages of each budget (they may be over 100); cpu_credits_percent is of the instance type's maximum balance; container_restarts counts restarts in 15 minutes; the *_days are days. prometheus_history_days warns only while Prometheus is above prometheus_size_percent of its size cap, i.e. when the cap is costing history."
   type = object({
     cpu_percent               = optional(object({ warning = number, critical = number }), { warning = 60, critical = 85 })
     cpu_credits_percent       = optional(object({ warning = number, critical = number }), { warning = 25, critical = 5 })
@@ -216,6 +216,8 @@ variable "thresholds" {
     cost_sync_hours           = optional(object({ warning = number, critical = number }), { warning = 2, critical = 6 })
     anomaly_ratio             = optional(object({ warning = number, critical = number }), { warning = 2, critical = 4 })
     untagged_daily_usd        = optional(object({ warning = number }), { warning = 0.5 })
+    budget_spent_percent      = optional(object({ warning = number, critical = number }), { warning = 80, critical = 100 })
+    budget_forecast_percent   = optional(object({ warning = number }), { warning = 100 })
   })
   default  = {}
   nullable = false
@@ -223,10 +225,11 @@ variable "thresholds" {
   validation {
     condition = alltrue([
       for t in [var.thresholds.cpu_percent, var.thresholds.memory_percent, var.thresholds.swap_percent, var.thresholds.disk_percent, var.thresholds.inodes_percent, var.thresholds.container_restarts,
-      var.thresholds.normalizer_hours, var.thresholds.aws_charge_days, var.thresholds.databricks_delivery_hours, var.thresholds.cost_sync_hours, var.thresholds.anomaly_ratio] :
+        var.thresholds.normalizer_hours, var.thresholds.aws_charge_days, var.thresholds.databricks_delivery_hours, var.thresholds.cost_sync_hours, var.thresholds.anomaly_ratio,
+      var.thresholds.budget_spent_percent] :
       t.warning < t.critical
     ])
-    error_message = "For cpu, memory, swap, disk, inodes, container_restarts and the pipeline thresholds, higher is worse: warning must be below critical."
+    error_message = "For cpu, memory, swap, disk, inodes, container_restarts, the pipeline thresholds and budget_spent_percent, higher is worse: warning must be below critical."
   }
 
   validation {
@@ -254,6 +257,11 @@ variable "thresholds" {
   validation {
     condition     = var.thresholds.anomaly_ratio.warning > 1 && var.thresholds.untagged_daily_usd.warning >= 0
     error_message = "anomaly_ratio is a multiple of the 14-day median, so warning is above 1; untagged_daily_usd is at least 0."
+  }
+
+  validation {
+    condition     = var.thresholds.budget_spent_percent.warning > 0 && var.thresholds.budget_forecast_percent.warning > 0
+    error_message = "budget_spent_percent and budget_forecast_percent are percentages of a budget, above 0 (they may be over 100)."
   }
 }
 
@@ -287,16 +295,17 @@ variable "slack" {
 }
 
 variable "cost" {
-  description = "The cost data, read from the billing bucket's normalized/ layer (the billing-normalizer's CSV twins): bucket, the normalizer's prefix, the providers expected there (for the staleness alerts), the tags a task run's cost rows are joined on, monthly budgets in USD (total, per project, per account by id or name), the anomaly floor (the day's spend must also be this many USD over its 14-day median), and the tag whose value names a Databricks workspace on its AWS resources (the all-in cost; it must be an active cost allocation tag). null for a host-only node. With it, cost-sync keeps the cost database on the node and Grafana reads it."
+  description = "The cost data, read from the billing bucket's normalized/ layer (the billing-normalizer's CSV twins): bucket, the normalizer's prefix, the providers expected there (for the staleness alerts), the tags a task run's cost rows are joined on, monthly budgets in USD (per provider, per project, per account by id or name, and a total, which defaults to the providers' sum when they have budgets), the anomaly floor (the day's spend must also be this many USD over its 14-day median), and the tag whose value names a Databricks workspace on its AWS resources (the all-in cost; it must be an active cost allocation tag). null for a host-only node. With it, cost-sync keeps the cost database on the node and Grafana reads it."
   type = object({
     bucket            = string
     normalized_prefix = optional(string, "normalized")
     providers         = optional(set(string), ["aws", "databricks"])
     run_join_tags     = optional(list(string), ["RunId", "TaskId"])
     budgets = optional(object({
-      total    = optional(number)
-      projects = optional(map(number), {})
-      accounts = optional(map(number), {})
+      total     = optional(number)
+      providers = optional(map(number), {})
+      projects  = optional(map(number), {})
+      accounts  = optional(map(number), {})
     }), {})
     anomaly_floor_usd        = optional(number, 2)
     databricks_workspace_tag = optional(string, "Workspace")
@@ -325,9 +334,14 @@ variable "cost" {
 
   validation {
     condition = var.cost == null ? true : alltrue([
-      for usd in concat(var.cost.budgets.total == null ? [] : [var.cost.budgets.total], values(var.cost.budgets.projects), values(var.cost.budgets.accounts)) : usd > 0
+      for usd in concat(var.cost.budgets.total == null ? [] : [var.cost.budgets.total], values(var.cost.budgets.providers), values(var.cost.budgets.projects), values(var.cost.budgets.accounts)) : usd > 0
     ])
     error_message = "Every cost.budgets amount is a monthly USD amount above 0."
+  }
+
+  validation {
+    condition     = var.cost == null ? true : alltrue([for p in keys(var.cost.budgets.providers) : contains(var.cost.providers, p)])
+    error_message = "cost.budgets.providers budgets only providers in cost.providers: a provider whose bill isn't read can't take a budget."
   }
 
   validation {
@@ -338,5 +352,17 @@ variable "cost" {
   validation {
     condition     = var.cost == null ? true : can(regex("^[A-Za-z0-9 _.:/=+@-]{1,128}$", var.cost.databricks_workspace_tag))
     error_message = "cost.databricks_workspace_tag is an AWS tag key: 1 to 128 letters, digits, spaces and _ . : / = + @ -."
+  }
+}
+
+variable "alerts" {
+  description = "Alert rules to turn off: a rule's key in snake case (see the README, such as budget_forecast or untagged_new) to false. Every rule is on unless set false, and both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; setting it true again, or removing it, recreates it."
+  type        = map(bool)
+  nullable    = false
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.alerts) : contains(local.alert_names, name)])
+    error_message = "Each alerts key is one of the module's rules: ${join(", ", local.alert_names)}."
   }
 }

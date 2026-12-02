@@ -9,14 +9,20 @@
 # variable is read as ${v:sqlstring}: Grafana inserts a plain $v unquoted.
 
 locals {
-  cost_ds       = { type = "grafana-postgresql-datasource", uid = "cost" }
-  cost_target   = { datasource = local.cost_ds, editorMode = "code", rawQuery = true, refId = "A" }
-  usd_steps     = [{ color = "blue", value = null }]
-  percent_steps = [{ color = "green", value = null }, { color = "yellow", value = 80 }, { color = "red", value = 100 }]
-  month_start   = "date_trunc('month', cost.now() AT TIME ZONE 'UTC')::date"
+  cost_ds     = { type = "grafana-postgresql-datasource", uid = "cost" }
+  cost_target = { datasource = local.cost_ds, editorMode = "code", rawQuery = true, refId = "A" }
+  usd_steps   = [{ color = "blue", value = null }]
+  # Budget colours at the alert levels: spend at budget_spent_percent, the
+  # forecast at budget_forecast_percent.
+  spent_steps    = [{ color = "green", value = null }, { color = "yellow", value = local.t.budget_spent_percent.warning }, { color = "red", value = local.t.budget_spent_percent.critical }]
+  forecast_steps = [{ color = "green", value = null }, { color = "yellow", value = local.t.budget_forecast_percent.warning }]
+  spent_levels   = "yellow at ${local.t.budget_spent_percent.warning} %, red at ${local.t.budget_spent_percent.critical} %"
+  month_start    = "date_trunc('month', cost.now() AT TIME ZONE 'UTC')::date"
 
-  # Board => [{ name, label, query, column, multi = true }]: column is the SQL
-  # expression the variable filters.
+  # Board => [{ name, label, query, column, multi = true, filter = true,
+  # current }]: column is the SQL expression the variable filters; a variable
+  # with filter = false is read by its own panels alone (they repeat on it);
+  # current is its default selection, All when not given.
   cost_board_vars = {
     overview   = local.overview_vars
     project    = local.project_vars
@@ -37,6 +43,7 @@ locals {
       for v in vars : try(v.multi, true)
       ? format("('__all' IN ($%s) OR %s IN ($%s))", v.name, v.column, v.name)
       : format("%s = $${%s:sqlstring}", v.column, v.name)
+      if try(v.filter, true)
     ])
   }
 
@@ -48,7 +55,7 @@ locals {
           refresh = 2, sort = 1, multi = try(v.multi, true), includeAll = try(v.multi, true)
         },
         { for k, value in { allValue = "'__all'" } : k => value if try(v.multi, true) },
-        { for k, value in { current = { text = "All", value = "$__all" } } : k => value if try(v.multi, true) },
+        { for k, value in { current = try(v.current, { text = "All", value = "$__all" }) } : k => value if try(v.multi, true) },
       )
     ]
   }
@@ -143,6 +150,8 @@ locals {
           fieldConfig = { defaults = { unit = try(s.unit, "currencyUSD"), decimals = 2 }, overrides = [] }
         }
       ],
+      # Panels the specs above don't cover, given whole.
+      try(d.panels, []),
       [for r in d.rows : { id = r.id, type = "row", title = r.title, collapsed = false, gridPos = { x = 0, y = r.y, w = 24, h = 1 }, panels = [] }],
       [for r in d.rows : { id = r.id + 1, type = "text", title = "", transparent = true, gridPos = { x = 0, y = r.y + 1, w = 24, h = 2 }, options = { mode = "markdown", content = r.text } }],
     )

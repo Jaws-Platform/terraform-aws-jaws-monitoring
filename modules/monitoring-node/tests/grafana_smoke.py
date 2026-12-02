@@ -152,9 +152,10 @@ def cost_query_problems(release: Path, url: str, auth: str) -> list:
 
     Grafana expands dashboard variables in the browser, and so does this, the
     way Grafana 13.3's Postgres plugin does. A variable with an allValue
-    becomes that value, which is what "All" sends. Any other is one value, the
-    first its query returns ('' with none): `${name:sqlstring}` quoted, a bare
-    `$name` inserted raw, without quotes."""
+    becomes that value, which is what "All" sends, except in a panel that
+    repeats on it: each copy of that panel has one value. Any other is one
+    value, the first its query returns ('' with none): `${name:sqlstring}`
+    quoted, a bare `$name` inserted raw, without quotes."""
     found = []
 
     def first_value(query: str) -> str:
@@ -176,7 +177,7 @@ def cost_query_problems(release: Path, url: str, auth: str) -> list:
                     continue
                 sql = t["rawSql"]
                 for v in variables:
-                    if v.get("allValue") is not None:
+                    if v.get("allValue") is not None and p.get("repeat") != v["name"]:
                         sql = re.sub(r"\$" + re.escape(v["name"]) + r"\b", lambda _: v["allValue"], sql)
                     else:
                         text = first_value(v["query"])
