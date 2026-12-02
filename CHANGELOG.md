@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **monitoring-node:** turn the cpu credit balance alert off by default ([#38](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/38))
+
+### Features
+
+* **monitoring-node:** show databricks spend per job, sql warehouse and serving endpoint ([#36](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/36)) ([7121375](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/commit/71213753c5c17634ce96e350c9c9c0d71be84429))
+* **monitoring-node:** turn the cpu credit balance alert off by default ([#38](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/38)) ([7aa7462](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/commit/7aa7462ecb8f4e7c83a1a07f44dc30143b9cbf63))
+
 ## [0.10.0](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.9.2...v0.10.0) (2026-12-02)
 
 
