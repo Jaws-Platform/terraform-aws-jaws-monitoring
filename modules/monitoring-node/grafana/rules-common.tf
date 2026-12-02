@@ -6,14 +6,20 @@ locals {
   # One entry per (rule, severity) the table defines: the catalogue, whether
   # rendered here or deleted.
   # A rule the alerts input turns off isn't needed: it is deleted like one
-  # whose feature is off.
+  # whose feature is off. Every rule is on unless set false, except those in
+  # alerts_off_by_default, which are off unless set true.
   rule_specs = [
     for s in concat(
       [for s in local.host_rule_specs : merge(s, { area = "host" })],
       [for s in local.pipeline_rule_specs : merge(s, { area = "pipeline" })],
       [for s in local.cost_rule_specs : merge(s, { area = "cost" })],
-    ) : merge(s, { needed = s.needed && lookup(var.alerts, replace(s.key, "-", "_"), true) })
+    ) : merge(s, { needed = s.needed && lookup(var.alerts, replace(s.key, "-", "_"), !contains(local.alerts_off_by_default, replace(s.key, "-", "_"))) })
   ]
+
+  # The rules that are off unless the alerts input sets them true. A
+  # burstable node's credit balance running down is the node bursting, as it
+  # is meant to; the dashboard still shows it.
+  alerts_off_by_default = ["cpu_credits"]
 
   # Each area's group: its folder (the folder of the dashboard it links), how
   # often it runs, and that dashboard.

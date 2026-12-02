@@ -49,7 +49,7 @@ variable "thresholds" {
 }
 
 variable "alerts" {
-  description = "Rules turned off: a rule key in snake case to false, already checked. A rule set false is deleted, like one that doesn't apply."
+  description = "Rules turned on or off: a rule key in snake case to true or false, already checked. A rule that is off (set false, or cpu_credits unless set true) is deleted, like one that doesn't apply."
   type        = map(bool)
   default     = {}
 }

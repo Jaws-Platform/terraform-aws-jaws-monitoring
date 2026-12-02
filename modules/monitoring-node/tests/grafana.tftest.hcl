@@ -577,6 +577,10 @@ run "credit_rules_use_the_types_maximum" {
     source = "./grafana"
   }
 
+  variables {
+    alerts = { cpu_credits = true }
+  }
+
   assert {
     condition     = one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if r.uid == "host-cpu-credits-warning"]).data : d.model.conditions[0].evaluator.type if d.refId == "C"]) == "lt" && one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if r.uid == "host-cpu-credits-warning"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 144 && one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if r.uid == "host-cpu-credits-critical"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 28.8
     error_message = "25 % and 5 % of a t9g.medium's 576 credits"
@@ -602,11 +606,69 @@ run "credit_rules_use_the_types_maximum_unlike_m7g" {
 
   variables {
     instance_type = "m7g.medium"
+    alerts        = { cpu_credits = true }
   }
 
   assert {
     condition     = length([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if startswith(r.uid, "host-cpu-credits-")]) == 0 && contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).deleteRules : d.uid], "host-cpu-credits-warning") && contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).deleteRules : d.uid], "host-cpu-credits-critical")
     error_message = "without CPU credits there are no credit rules, and any earlier ones are deleted"
+  }
+}
+
+run "credit_rules_are_off_by_default" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  assert {
+    condition     = length([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if startswith(r.uid, "host-cpu-credits-")]) == 0 && contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).deleteRules : d.uid], "host-cpu-credits-warning") && contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).deleteRules : d.uid], "host-cpu-credits-critical")
+    error_message = "on a burstable type, the credit rule is off unless alerts turns it on, and an earlier one is deleted"
+  }
+
+  assert {
+    condition     = length([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if contains([5, 13], p.id)]) == 2 && contains([for t in one([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if p.id == 13]).targets : try(t.expr, "")], "vector(144)")
+    error_message = "with the alert off, the credit tile and graph stay, drawn at cpu_credits_percent"
+  }
+
+  assert {
+    condition     = length([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if startswith(r.uid, "host-cpu-") && !startswith(r.uid, "host-cpu-credits-")]) == 2
+    error_message = "only the credit rule is off by default: the CPU rule stays on"
+  }
+}
+
+run "credit_rules_off_by_default_can_be_set_false" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    alerts = { cpu_credits = false }
+  }
+
+  assert {
+    condition     = length([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r if startswith(r.uid, "host-cpu-credits-")]) == 0 && length([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if contains([5, 13], p.id)]) == 2
+    error_message = "cpu_credits = false is the default made explicit: no rule, the panels stay"
+  }
+}
+
+run "credit_panels_are_the_same_with_the_alert_on" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    alerts = { cpu_credits = true }
+  }
+
+  assert {
+    condition     = length([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if contains([5, 13], p.id)]) == 2 && contains([for t in one([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if p.id == 13]).targets : try(t.expr, "")], "vector(144)") && contains([for t in one([for p in jsondecode(output.files["grafana/dashboards/Monitoring/host.json"]).panels : p if p.id == 13]).targets : try(t.expr, "")], "vector(28.8)")
+    error_message = "turning the alert on leaves the credit tile and graph as they are"
   }
 }
 
@@ -620,6 +682,7 @@ run "switched_off_rules_are_deleted_and_only_those" {
   variables {
     domain        = null
     instance_type = "t9g.medium"
+    alerts        = { cpu_credits = true }
   }
 
   assert {
@@ -643,6 +706,7 @@ run "switched_off_rules_are_deleted_and_only_those_with_a_domain" {
   variables {
     domain        = "grafana.example.com"
     instance_type = "t9g.medium"
+    alerts        = { cpu_credits = true }
   }
 
   assert {

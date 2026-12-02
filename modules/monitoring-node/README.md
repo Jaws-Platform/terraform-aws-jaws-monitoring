@@ -111,24 +111,24 @@ boot). Tiles turn yellow and red, and graphs draw dashed lines, at the same
 numbers the alert rules use.
 
 The alert rules (folder `Monitoring`, label `area = host`), with their
-defaults (any of them can be turned off: see Turning rules off):
+defaults (`alerts` turns any of them on or off: see Turning rules on and off):
 
-| Rule | Warning | Critical | Waits | `thresholds` |
-|---|---|---|---|---|
-| CPU used, 10-minute average | 60 % | 85 % | 2 min | `cpu_percent` |
-| CPU credit balance, of the type's maximum (burstable types) | below 25 % | below 5 % | 15 min | `cpu_credits_percent` |
-| Memory used, 5-minute average | 70 % | 90 % | 2 min | `memory_percent` |
-| Swap used, 15-minute average | 25 % | 75 % | 2 min | `swap_percent` |
-| OOM kill, last 10 minutes | | any | 2 min | |
-| Disk used, each volume | 70 % | 90 % | 5 min | `disk_percent` |
-| Disk full at the last 24 hours' growth | within 7 days | within 2 days | 30 min | `disk_full_days` |
-| Inodes used, each volume | 70 % | 90 % | 5 min | `inodes_percent` |
-| Prometheus cap cutting history: above 85 % of its cap *and* fewer than 90 days kept | fewer than 90 days | | 15 min | `prometheus_history_days`, `prometheus_size_percent` |
-| Scrape target down | | any | 2 min | |
-| Container restarts by Docker, 15 minutes | 1 | 3 | 2 min | `container_restarts` |
-| TLS certificate expiry (with a `domain`) | within 14 days | within 3 days | 2 min | `tls_days` |
-| Grafana rule-evaluation failures, 10 minutes | any, for 12 minutes | | 12 min | |
-| Newer Amazon Linux 2023 release available (reminded once a day) | for 7 days | | 2 min | `os_release_update_days` |
+| Rule | Default | Warning | Critical | Waits | `thresholds` |
+|---|---|---|---|---|---|
+| CPU used, 10-minute average | on | 60 % | 85 % | 2 min | `cpu_percent` |
+| CPU credit balance, of the type's maximum (burstable types) | **off** unless `alerts = { cpu_credits = true }` | below 25 % | below 5 % | 15 min | `cpu_credits_percent` |
+| Memory used, 5-minute average | on | 70 % | 90 % | 2 min | `memory_percent` |
+| Swap used, 15-minute average | on | 25 % | 75 % | 2 min | `swap_percent` |
+| OOM kill, last 10 minutes | on | | any | 2 min | |
+| Disk used, each volume | on | 70 % | 90 % | 5 min | `disk_percent` |
+| Disk full at the last 24 hours' growth | on | within 7 days | within 2 days | 30 min | `disk_full_days` |
+| Inodes used, each volume | on | 70 % | 90 % | 5 min | `inodes_percent` |
+| Prometheus cap cutting history: above 85 % of its cap *and* fewer than 90 days kept | on | fewer than 90 days | | 15 min | `prometheus_history_days`, `prometheus_size_percent` |
+| Scrape target down | on | | any | 2 min | |
+| Container restarts by Docker, 15 minutes | on | 1 | 3 | 2 min | `container_restarts` |
+| TLS certificate expiry (with a `domain`) | on | within 14 days | within 3 days | 2 min | `tls_days` |
+| Grafana rule-evaluation failures, 10 minutes | on | any, for 12 minutes | | 12 min | |
+| Newer Amazon Linux 2023 release available (reminded once a day) | on | for 7 days | | 2 min | `os_release_update_days` |
 
 Every rule waits at least 2 minutes, and the rule-evaluation failures rule
 12, longer than its 10-minute window, so the restart of Prometheus or Grafana
@@ -244,16 +244,25 @@ schedule = {
 - Jaws's 08:00 to midnight saves a third of the instance and IPv4 costs; the
   disks are billed either way.
 
-### Turning rules off
+### Turning rules on and off
 
-`alerts` turns rules off by name: every rule is on unless set `false`. A rule
-turned off is deleted from Grafana, as a rule that stops applying is, not
-left silenced; setting it `true` again, or removing it, recreates it. Both
-severities of a rule go together: to turn off only one, raise its threshold.
+`alerts` turns rules on or off by name. Every rule is on unless set `false`,
+except the CPU credit balance rule, `cpu_credits`, which is off unless set
+`true`: a burstable node's balance running down is the node bursting, as it
+is meant to, and running out slows it without failing it, so the CPU rule
+still covers real overload. The host dashboard's credit tile and graph stay
+either way, at `cpu_credits_percent`, which is checked whether or not the
+rule is on. On a type without CPU credits, `cpu_credits = true` is accepted
+and does nothing.
+
+A rule turned off is deleted from Grafana, as a rule that stops applying is,
+not left silenced; turning it on again recreates it. Both severities of a
+rule go together: to turn off only one, raise its threshold.
 
 ```hcl
 alerts = {
   budget_forecast = false
+  cpu_credits     = true # off by default
 }
 ```
 
@@ -390,15 +399,15 @@ sudo docker exec -it monitoring-postgres-1 psql -U monitoring -d cost
 **The pipeline alerts** (label `area = pipeline`, on the host dashboard's
 Pipeline row):
 
-| Rule | Warning | Critical | `thresholds` |
-|---|---|---|---|
-| Cost sync late | 2 h | 6 h | `cost_sync_hours` |
-| Normalizer late (no successful run) | 3 h | 12 h | `normalizer_hours` |
-| Normalizer run failed | | the last run failed | |
-| AWS charges stale (newest charge loaded) | 3 days | 5 days | `aws_charge_days` |
-| Databricks delivery stale | 36 h | 60 h | `databricks_delivery_hours` |
-| Task run possibly leaked (no end, an hour past its max hours) | | any | |
-| Task run over its ceiling (billed cost; runs from the last 7 days, posted once a week) | | any | |
+| Rule | Default | Warning | Critical | `thresholds` |
+|---|---|---|---|---|
+| Cost sync late | on | 2 h | 6 h | `cost_sync_hours` |
+| Normalizer late (no successful run) | on | 3 h | 12 h | `normalizer_hours` |
+| Normalizer run failed | on | | the last run failed | |
+| AWS charges stale (newest charge loaded) | on | 3 days | 5 days | `aws_charge_days` |
+| Databricks delivery stale | on | 36 h | 60 h | `databricks_delivery_hours` |
+| Task run possibly leaked (no end, an hour past its max hours) | on | | any | |
+| Task run over its ceiling (billed cost; runs from the last 7 days, posted once a week) | on | | any | |
 
 Until any data has arrived, each clock starts when the node first ran
 cost-sync. A new node isn't alarmed in its first hours, but is once data
@@ -407,12 +416,12 @@ never comes.
 **The cost alerts** (label `area = cost`, folder `Cost`, every 5 minutes) are
 SQL on the cost database, one alert per row:
 
-| Rule | Warning | Critical | Set by |
-|---|---|---|---|
-| Budget: month-end forecast | over 100 % of a budget | | `cost.budgets`, `thresholds.budget_forecast_percent` |
-| Budget: month to date | over 80 % of a budget | over 100 % of a budget | `cost.budgets`, `thresholds.budget_spent_percent` |
-| Daily spend anomaly (the total and each project): each of the last three days with data against the median of its 14 complete days before, and over `anomaly_floor_usd` above it. One alert per day judged, so a provider that reports a day late (Databricks) is judged when its day lands | 2× | 4× | `thresholds.anomaly_ratio`, `cost.anomaly_floor_usd` |
-| New untagged spend: an account and service with none in the 14 days before, over the threshold since it started (on the newest day or the day before, so a charge that starts late in a day still counts its next whole day) | over $0.50 | | `thresholds.untagged_daily_usd` |
+| Rule | Default | Warning | Critical | Set by |
+|---|---|---|---|---|
+| Budget: month-end forecast | on | over 100 % of a budget | | `cost.budgets`, `thresholds.budget_forecast_percent` |
+| Budget: month to date | on | over 80 % of a budget | over 100 % of a budget | `cost.budgets`, `thresholds.budget_spent_percent` |
+| Daily spend anomaly (the total and each project): each of the last three days with data against the median of its 14 complete days before, and over `anomaly_floor_usd` above it. One alert per day judged, so a provider that reports a day late (Databricks) is judged when its day lands | on | 2× | 4× | `thresholds.anomaly_ratio`, `cost.anomaly_floor_usd` |
+| New untagged spend: an account and service with none in the 14 days before, over the threshold since it started (on the newest day or the day before, so a charge that starts late in a day still counts its next whole day) | on | over $0.50 | | `thresholds.untagged_daily_usd` |
 
 Each cost alert posts once when it fires, then weekly while it lasts, to the
 `cost` route's channel (or `host`'s): a breached budget stays breached all
@@ -600,7 +609,7 @@ module "monitoring_node" {
 | subnet\_id | A public subnet for the node. The data volume is created in its availability zone, so moving the node to another zone means a new volume. | `string` | n/a | yes |
 | vpc\_id | The VPC of the node's subnet. | `string` | n/a | yes |
 | acme\_email | Optional contact address for Let's Encrypt. | `string` | `null` | no |
-| alerts | Alert rules to turn off: a rule's key in snake case (see the README, such as budget\_forecast or untagged\_new) to false. Every rule is on unless set false, and both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; setting it true again, or removing it, recreates it. | `map(bool)` | `{}` | no |
+| alerts | Alert rules to turn on or off: a rule's key in snake case (see the README, such as budget\_forecast or untagged\_new) to true or false. Every rule is on unless set false, except cpu\_credits, which is off unless set true. Both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; turning it on again recreates it. | `map(bool)` | `{}` | no |
 | cost | The cost data, read from the billing bucket's normalized/ layer (the billing-normalizer's CSV twins): bucket, the normalizer's prefix, the providers expected there (for the staleness alerts), the tags a task run's cost rows are joined on, monthly budgets in USD (per provider, per project, per account by id or name, and a total, which defaults to the providers' sum when they have budgets), the anomaly floor (the day's spend must also be this many USD over its 14-day median), and the tag whose value names a Databricks workspace on its AWS resources (the all-in cost; it must be an active cost allocation tag). null for a host-only node. With it, cost-sync keeps the cost database on the node and Grafana reads it. | <pre>object({<br/>    bucket            = string<br/>    normalized_prefix = optional(string, "normalized")<br/>    providers         = optional(set(string), ["aws", "databricks"])<br/>    run_join_tags     = optional(list(string), ["RunId", "TaskId"])<br/>    budgets = optional(object({<br/>      total     = optional(number)<br/>      providers = optional(map(number), {})<br/>      projects  = optional(map(number), {})<br/>      accounts  = optional(map(number), {})<br/>    }), {})<br/>    anomaly_floor_usd        = optional(number, 2)<br/>    databricks_workspace_tag = optional(string, "Workspace")<br/>  })</pre> | `null` | no |
 | data\_volume\_gb | Size of the data volume: Prometheus, Postgres, Grafana and Caddy's state, kept when the instance is replaced. | `number` | `30` | no |
 | domain | The name Grafana is served at over HTTPS (Caddy, Let's Encrypt). Null: no ingress at all; reach Grafana through a Session Manager port forward. | `string` | `null` | no |

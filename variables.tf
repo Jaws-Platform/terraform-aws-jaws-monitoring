@@ -247,7 +247,7 @@ variable "thresholds" {
 }
 
 variable "alerts" {
-  description = "Alert rules to turn off: a rule's key in snake case (see the README, such as budget_forecast or untagged_new) to false. Every rule is on unless set false, and both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; setting it true again, or removing it, recreates it."
+  description = "Alert rules to turn on or off: a rule's key in snake case (see the README, such as budget_forecast or untagged_new) to true or false. Every rule is on unless set false, except cpu_credits, which is off unless set true. Both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; turning it on again recreates it."
   type        = map(bool)
   default     = null
 }
