@@ -66,6 +66,7 @@ module "node" {
   extra_dashboards     = var.extra_dashboards
   extra_alert_rules    = var.extra_alert_rules
   thresholds           = var.thresholds
+  alerts               = var.alerts
   slack                = var.slack
   cost                 = local.node_cost
 }

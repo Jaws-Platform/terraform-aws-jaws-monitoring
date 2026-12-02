@@ -138,3 +138,25 @@ run "the_root_passes_the_off_hours_page_to_the_node" {
     error_message = "off_hours_page reaches the node: its distribution exists"
   }
 }
+
+run "the_root_passes_budgets_levels_and_alerts_to_the_node" {
+  command = plan
+
+  variables {
+    aws        = { delivery_prefix = "raw/provider=aws/source=data-exports/acme-focus-daily" }
+    databricks = {}
+    budgets    = { providers = { aws = 250, databricks = 50 } }
+    thresholds = { budget_spent_percent = { warning = 70, critical = 100 } }
+    alerts     = { budget_forecast = false }
+  }
+
+  assert {
+    condition     = jsonencode(local.node_cost.budgets.providers) == jsonencode({ aws = 250, databricks = 50 }) && var.thresholds.budget_spent_percent.warning == 70 && var.alerts.budget_forecast == false
+    error_message = "provider budgets, the budget levels and the alerts input reach the node"
+  }
+
+  assert {
+    condition     = output.node.instance_id == "i-0123456789abcdef0"
+    error_message = "the node plans with them"
+  }
+}

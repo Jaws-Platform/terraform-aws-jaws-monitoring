@@ -220,7 +220,7 @@ variable "extra_alert_rules" {
 }
 
 variable "thresholds" {
-  description = "Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource; cpu_credits_percent is of the instance type's maximum balance; container_restarts counts restarts in 15 minutes; the *_days are days. prometheus_history_days warns only while Prometheus is above prometheus_size_percent of its size cap, i.e. when the cap is costing history."
+  description = "Alert thresholds, which also set the dashboard's tile colours and dashed lines. Every attribute is optional and defaults to spec 6.8's numbers. Percentages are of the resource, and budget_* percentages of each budget (they may be over 100); cpu_credits_percent is of the instance type's maximum balance; container_restarts counts restarts in 15 minutes; the *_days are days. prometheus_history_days warns only while Prometheus is above prometheus_size_percent of its size cap, i.e. when the cap is costing history."
   type = object({
     cpu_percent               = optional(object({ warning = number, critical = number }), { warning = 60, critical = 85 })
     cpu_credits_percent       = optional(object({ warning = number, critical = number }), { warning = 25, critical = 5 })
@@ -240,8 +240,16 @@ variable "thresholds" {
     cost_sync_hours           = optional(object({ warning = number, critical = number }), { warning = 2, critical = 6 })
     anomaly_ratio             = optional(object({ warning = number, critical = number }), { warning = 2, critical = 4 })
     untagged_daily_usd        = optional(object({ warning = number }), { warning = 0.5 })
+    budget_spent_percent      = optional(object({ warning = number, critical = number }), { warning = 80, critical = 100 })
+    budget_forecast_percent   = optional(object({ warning = number }), { warning = 100 })
   })
   default = null
+}
+
+variable "alerts" {
+  description = "Alert rules to turn off: a rule's key in snake case (see the README, such as budget_forecast or untagged_new) to false. Every rule is on unless set false, and both severities of a rule go together. A rule turned off is deleted from Grafana, not silenced; setting it true again, or removing it, recreates it."
+  type        = map(bool)
+  default     = null
 }
 
 variable "slack" {
@@ -254,11 +262,12 @@ variable "slack" {
 }
 
 variable "budgets" {
-  description = "Monthly budgets in USD for the node's cost alerts: total, per project, and per account by id or name (the node's cost.budgets)."
+  description = "Monthly budgets in USD for the node's cost alerts: per provider (each one this module reads), per project, per account by id or name, and a total, which defaults to the providers' sum when they have budgets (the node's cost.budgets)."
   type = object({
-    total    = optional(number)
-    projects = optional(map(number), {})
-    accounts = optional(map(number), {})
+    total     = optional(number)
+    providers = optional(map(number), {})
+    projects  = optional(map(number), {})
+    accounts  = optional(map(number), {})
   })
   default = null
 }
