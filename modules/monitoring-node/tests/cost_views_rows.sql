@@ -21,6 +21,32 @@ VALUES ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-1', 'braveheart
        ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-2', NULL, '2026-11-20T00:00:00Z',
         '2026-11-21T00:00:00Z', 'Usage', 'Databricks SQL', 'SQL_PRO', 2, 'DBU', 1, '{}', NULL, false);
 
+-- J1-J4, W1, E1: Databricks resources in workspace ws-3 (analytics). Job 501 was
+-- etl-old on Nov 18 and is etl since (two runs, one in two rows); job 502 has no
+-- name. The workspace's URL changed after Nov 18.
+INSERT INTO cost.lines (key, provider, period, provider_name, sub_account_id, sub_account_name, charge_period_start,
+                        charge_period_end, charge_category, service_name, sku_id, resource_id, resource_name,
+                        resource_type, consumed_quantity, consumed_unit, billed_cost, tags, serverless, run_id, run_name,
+                        run_as, workspace_url)
+VALUES ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-18T00:00:00Z',
+        '2026-11-19T00:00:00Z', 'Usage', 'Databricks JOBS', 'JOBS_SERVERLESS', '501', 'etl-old', 'job', 3, 'DBU', 1.5, '{}',
+        true, '7001', 'etl-old', 'svc-etl', 'https://old.cloud.databricks.com'),
+       ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-20T00:00:00Z',
+        '2026-11-21T00:00:00Z', 'Usage', 'Databricks JOBS', 'JOBS_SERVERLESS', '501', 'etl', 'job', 2, 'DBU', 1, '{}',
+        true, '7002', 'etl', 'svc-etl', 'https://dbc-3.cloud.databricks.com'),
+       ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-20T00:00:00Z',
+        '2026-11-21T00:00:00Z', 'Usage', 'Databricks JOBS', 'JOBS_SERVERLESS_NETWORK', '501', 'etl', 'job', 1, 'DBU', 0.5,
+        '{}', true, '7002', 'etl', 'svc-etl', 'https://dbc-3.cloud.databricks.com'),
+       ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-20T00:00:00Z',
+        '2026-11-21T00:00:00Z', 'Usage', 'Databricks JOBS', 'JOBS_CLASSIC', '502', NULL, 'job', 4, 'DBU', 2, '{}',
+        false, '7003', NULL, 'svc-etl', 'https://dbc-3.cloud.databricks.com'),
+       ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-20T00:00:00Z',
+        '2026-11-21T00:00:00Z', 'Usage', 'Databricks SQL', 'SQL_PRO', 'w-9', NULL, 'warehouse', 5, 'DBU', 3, '{}',
+        false, NULL, NULL, NULL, 'https://dbc-3.cloud.databricks.com'),
+       ('test/views', 'databricks', '2026-11', 'Databricks', 'ws-3', 'analytics', '2026-11-20T00:00:00Z',
+        '2026-11-21T00:00:00Z', 'Usage', 'Databricks MODEL_SERVING', 'SERVERLESS_REAL_TIME_INFERENCE', 'e-1', 'churn',
+        'endpoint', 1, 'DBU', 0.25, '{}', true, NULL, NULL, NULL, 'https://dbc-3.cloud.databricks.com');
+
 -- A1-A3: AWS rows carrying the workspace tag, in each of FOCUS's three key forms.
 INSERT INTO cost.lines (key, provider, period, provider_name, sub_account_id, sub_account_name, charge_period_start,
                         charge_category, service_name, billed_cost, tags)
