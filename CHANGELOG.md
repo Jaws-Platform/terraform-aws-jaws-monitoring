@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.9.2...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **monitoring-node:** add provider budgets, budget alert levels, alert toggles and budget charts ([#34](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/34)) ([3c61df1](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/commit/3c61df1dbcae9cdd9902dd16d90818031d8e2536))
+
 ## [0.9.2](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.9.1...v0.9.2) (2026-11-30)
 
 
