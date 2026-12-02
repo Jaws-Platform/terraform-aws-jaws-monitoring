@@ -70,6 +70,8 @@ thresholds='  thresholds = {
     cost_sync_hours           = { warning = 2, critical = 6 }
     anomaly_ratio             = { warning = 2, critical = 4 }
     untagged_daily_usd        = { warning = 0.5 }
+    budget_spent_percent      = { warning = 80, critical = 100 }
+    budget_forecast_percent   = { warning = 100 }
   }'
 
 phase1_args() {
@@ -177,7 +179,7 @@ SQL
 }
 
 # What each cost rule must find in those rows: its uid and a label it carries.
-export SMOKE_COST_EXPECT='{"cost-budget-spent-critical": {"scope": "total"}, "cost-budget-forecast-warning": {"scope": "total"}, "cost-anomaly-warning": {"name": "alpha"}, "cost-anomaly-critical": {"name": "alpha"}, "cost-untagged-new-warning": {"service": "Amazon Simple Storage Service"}}'
+export SMOKE_COST_EXPECT='{"cost-budget-spent-warning": {"scope": "total"}, "cost-budget-spent-critical": {"scope": "total"}, "cost-budget-forecast-warning": {"scope": "total"}, "cost-anomaly-warning": {"name": "alpha"}, "cost-anomaly-critical": {"name": "alpha"}, "cost-untagged-new-warning": {"service": "Amazon Simple Storage Service"}}'
 
 
 start_grafana() { # <phase>
