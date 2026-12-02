@@ -341,8 +341,10 @@ GROUP BY day, long_period, provider, sub_account_id, sub_account_name, coalesce(
 CREATE OR REPLACE VIEW cost.as_of AS
 SELECT max(day) AS day FROM cost.lines WHERE day <= cost.last_complete();
 
--- One row per budget scope: the total, each project, each account (by id; a
--- budget may name the account by id or name). The forecast is the month's
+-- One row per budget scope: the total, each provider, each project, each
+-- account (by id; a budget may name the account by id or name). Provider rows
+-- partition the total: the normalizer already leaves Databricks charges billed
+-- through AWS Marketplace out of the AWS rows. The forecast is the month's
 -- long-period charges and complete days, plus, for each day of the month not
 -- complete yet, what it has so far or the last 7 complete days' average,
 -- whichever is more. It is never below the month's spend.
@@ -351,6 +353,7 @@ WITH recent AS (
   SELECT * FROM cost.daily WHERE day >= least(cost.month_start(), cost.last_complete() - 6)
 ), scoped AS (
   SELECT 'total'::text AS scope, 'total'::text AS name, NULL::text AS alt, day, long_period, billed_cost FROM recent
+  UNION ALL SELECT 'provider', provider, NULL, day, long_period, billed_cost FROM recent
   UNION ALL SELECT 'project', project, NULL, day, long_period, billed_cost FROM recent
   UNION ALL SELECT 'account', account_id, account_name, day, long_period, billed_cost FROM recent WHERE account_id IS NOT NULL
 ), spent AS (
@@ -389,11 +392,26 @@ WITH recent AS (
 SELECT f.scope, f.name, f.mtd, f.complete_mtd, f.avg7, f.days_left, f.forecast,
        b.monthly_usd AS budget,
        100 * f.mtd / b.monthly_usd AS used_percent,
-       100 * f.forecast / b.monthly_usd AS forecast_percent
+       100 * f.forecast / b.monthly_usd AS forecast_percent,
+       f.scope || '/' || b.name AS budget_key
 FROM f
-LEFT JOIN LATERAL (SELECT monthly_usd FROM cost.budgets bb
+LEFT JOIN LATERAL (SELECT monthly_usd, name FROM cost.budgets bb
                    WHERE bb.scope = f.scope AND (bb.name = f.name OR bb.name = f.alt)
                    ORDER BY bb.name = f.name DESC LIMIT 1) b ON true;
+
+-- Each budget's spend per UTC day, keyed "<scope>/<name>" as the budget names
+-- it (an account by id or name): the budget charts read it.
+CREATE OR REPLACE VIEW cost.budget_daily AS
+WITH scoped AS (
+  SELECT 'total'::text AS scope, 'total'::text AS name, NULL::text AS alt, day, complete, billed_cost FROM cost.daily
+  UNION ALL SELECT 'provider', provider, NULL, day, complete, billed_cost FROM cost.daily
+  UNION ALL SELECT 'project', project, NULL, day, complete, billed_cost FROM cost.daily
+  UNION ALL SELECT 'account', account_id, account_name, day, complete, billed_cost FROM cost.daily WHERE account_id IS NOT NULL
+)
+SELECT b.scope || '/' || b.name AS budget_key, b.scope, b.name, s.day, bool_and(s.complete) AS complete,
+       sum(s.billed_cost) AS spend, b.monthly_usd AS budget
+FROM cost.budgets b JOIN scoped s ON s.scope = b.scope AND (s.name = b.name OR s.alt = b.name)
+GROUP BY b.scope, b.name, s.day, b.monthly_usd;
 
 -- Each of the last three days with data (a provider that reports a day late
 -- is judged when its day lands): its spend against the median of the 14
@@ -532,6 +550,7 @@ class CostSync:
         """Rewrite cost.budgets from the bundle: what isn't there any more goes."""
         budgets = config.get("budgets") or {}
         rows = [("total", "total", budgets["total"])] if budgets.get("total") is not None else []
+        rows += [("provider", name, usd) for name, usd in sorted((budgets.get("providers") or {}).items())]
         rows += [("project", name, usd) for name, usd in sorted((budgets.get("projects") or {}).items())]
         rows += [("account", name, usd) for name, usd in sorted((budgets.get("accounts") or {}).items())]
         values = ", ".join(f"({lit(scope)}, {lit(name)}, {float(usd)!r})" for scope, name, usd in rows)

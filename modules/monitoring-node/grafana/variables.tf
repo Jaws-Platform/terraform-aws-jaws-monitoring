@@ -43,7 +43,15 @@ variable "thresholds" {
     cost_sync_hours           = object({ warning = number, critical = number })
     anomaly_ratio             = object({ warning = number, critical = number })
     untagged_daily_usd        = object({ warning = number })
+    budget_spent_percent      = object({ warning = number, critical = number })
+    budget_forecast_percent   = object({ warning = number })
   })
+}
+
+variable "alerts" {
+  description = "Rules turned off: a rule key in snake case to false, already checked. A rule set false is deleted, like one that doesn't apply."
+  type        = map(bool)
+  default     = {}
 }
 
 variable "schedule" {
@@ -65,6 +73,8 @@ variable "cost" {
     anomaly_floor_usd = optional(number, 2)
     # Likewise: the tag whose value names a Databricks workspace on AWS rows.
     databricks_workspace_tag = optional(string, "Workspace")
+    # Every budget as "<scope>/<name>": the charts' budget variable lists them.
+    budgets = optional(list(string), [])
   })
   default = null
 }

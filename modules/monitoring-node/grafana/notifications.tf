@@ -96,7 +96,7 @@ locals {
           # A due AMI bump can stay due for days: remind once a day.
           [merge({
             receiver        = "slack-${lookup(local.slack_routes, "host", "")}"
-            object_matchers = [["alertname", "=", local.rule_common["host-os-release-warning"].title]]
+            object_matchers = [["alertname", "=", "${one([for s in local.host_rule_specs : s.title if s.key == "os-release"])} — warning"]]
             repeat_interval = "24h"
           }, local.mute)],
           # A run over its ceiling stays over (its bill only grows): say it once.

@@ -593,6 +593,8 @@ run "the_default_thresholds_are_the_specs" {
       cost_sync_hours           = { critical = 6, warning = 2 }
       anomaly_ratio             = { critical = 4, warning = 2 }
       untagged_daily_usd        = { warning = 0.5 }
+      budget_spent_percent      = { critical = 100, warning = 80 }
+      budget_forecast_percent   = { warning = 100 }
       aws_charge_days           = { critical = 5, warning = 3 }
       databricks_delivery_hours = { critical = 60, warning = 36 }
       normalizer_hours          = { critical = 12, warning = 3 }
@@ -770,7 +772,7 @@ run "with_cost_the_bundle_configures_cost_sync" {
   }
 
   assert {
-    condition     = jsonencode(jsondecode(local.bundle.files["cost-sync/config.json"])) == jsonencode({ bucket = "acme-billing", budgets = { accounts = {}, projects = {}, total = null }, prefix = "normalized", databricks_workspace_tag = "Workspace", providers = ["aws", "databricks"], run_join_tags = ["RunId", "TaskId"] })
+    condition     = jsonencode(jsondecode(local.bundle.files["cost-sync/config.json"])) == jsonencode({ bucket = "acme-billing", budgets = { accounts = {}, projects = {}, providers = {}, total = null }, prefix = "normalized", databricks_workspace_tag = "Workspace", providers = ["aws", "databricks"], run_join_tags = ["RunId", "TaskId"] })
     error_message = "cost-sync reads its bucket, prefix, providers and join tags from the bundle"
   }
 
@@ -837,7 +839,7 @@ run "with_budgets_cost_sync_gets_them" {
   }
 
   assert {
-    condition     = jsonencode(jsondecode(local.bundle.files["cost-sync/config.json"]).budgets) == jsonencode({ accounts = {}, projects = { alpha = 50 }, total = 100 })
+    condition     = jsonencode(jsondecode(local.bundle.files["cost-sync/config.json"]).budgets) == jsonencode({ accounts = {}, projects = { alpha = 50 }, providers = {}, total = 100 })
     error_message = "cost-sync gets the budgets to write into cost.budgets"
   }
 }
@@ -850,6 +852,111 @@ run "rejects_a_zero_budget" {
   }
 
   expect_failures = [var.cost]
+}
+
+run "the_total_budget_defaults_to_the_providers_sum" {
+  command = plan
+
+  variables {
+    cost = { bucket = "acme-billing", budgets = { providers = { aws = 250, databricks = 50 }, projects = { web = 150 } } }
+  }
+
+  assert {
+    condition     = jsonencode(jsondecode(local.bundle.files["cost-sync/config.json"]).budgets) == jsonencode({ accounts = {}, projects = { web = 150 }, providers = { aws = 250, databricks = 50 }, total = 300 })
+    error_message = "without a total, the total budget is the providers' sum, so the total alerts too"
+  }
+
+  assert {
+    condition     = jsonencode(one([for v in jsondecode(local.bundle.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.current.value if v.name == "budget"])) == jsonencode(["total/total", "provider/aws", "provider/databricks"])
+    error_message = "the budget charts show the total and the providers by default"
+  }
+}
+
+run "a_total_budget_given_is_used_as_is" {
+  command = plan
+
+  variables {
+    cost = { bucket = "acme-billing", budgets = { total = 200, providers = { aws = 250, databricks = 50 } } }
+  }
+
+  assert {
+    condition     = jsondecode(local.bundle.files["cost-sync/config.json"]).budgets.total == 200
+    error_message = "a total below the providers' sum caps the whole, tighter than its parts"
+  }
+}
+
+run "without_provider_budgets_or_a_total_there_is_no_total_budget" {
+  command = plan
+
+  variables {
+    cost = { bucket = "acme-billing", budgets = { projects = { web = 150 } } }
+  }
+
+  assert {
+    condition     = jsondecode(local.bundle.files["cost-sync/config.json"]).budgets.total == null
+    error_message = "with neither a total nor provider budgets, there is no total budget, as before"
+  }
+}
+
+run "rejects_a_budget_for_a_provider_not_read" {
+  command = plan
+
+  variables {
+    cost = { bucket = "acme-billing", providers = ["aws"], budgets = { providers = { databricks = 50 } } }
+  }
+
+  expect_failures = [var.cost]
+}
+
+run "rejects_a_budget_spent_warning_at_its_critical" {
+  command = plan
+
+  variables {
+    thresholds = { budget_spent_percent = { warning = 100, critical = 100 } }
+  }
+
+  expect_failures = [var.thresholds]
+}
+
+run "rejects_a_budget_level_at_zero" {
+  command = plan
+
+  variables {
+    thresholds = { budget_forecast_percent = { warning = 0 } }
+  }
+
+  expect_failures = [var.thresholds]
+}
+
+run "rejects_an_unknown_alert" {
+  command = plan
+
+  variables {
+    alerts = { budget_forcast = false }
+  }
+
+  expect_failures = [var.alerts]
+}
+
+run "every_rule_can_be_turned_off_by_name" {
+  command = plan
+
+  variables {
+    cost    = { bucket = "acme-billing" }
+    domain  = "grafana.example.com"
+    zone_id = "Z123"
+    alerts = { for name in [
+      "cpu", "cpu_credits", "memory", "swap", "oom_kill", "disk", "disk_full", "inodes", "prometheus_history", "target_down",
+      "container_restarts", "tls_expiry", "rule_eval_failures", "os_release",
+      "cost_sync_late", "normalizer_late", "normalizer_failed", "aws_charges_stale", "databricks_stale", "task_run_overdue", "task_run_over_ceiling",
+      "budget_forecast", "budget_spent", "anomaly", "untagged_new",
+    ] : name => false }
+  }
+
+  assert {
+    condition     = alltrue([for area in ["host", "pipeline", "cost"] : length(jsondecode(local.bundle.files["grafana/provisioning/alerting/rules-${area}.json"]).groups) == 0])
+    error_message = "every rule the module renders has a name the alerts input turns off"
+  }
 }
 
 run "rejects_a_negative_anomaly_floor" {

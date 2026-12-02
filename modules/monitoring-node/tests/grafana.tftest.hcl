@@ -33,6 +33,8 @@ variables {
     cost_sync_hours           = { warning = 2, critical = 6 }
     anomaly_ratio             = { warning = 2, critical = 4 }
     untagged_daily_usd        = { warning = 0.5 }
+    budget_spent_percent      = { warning = 80, critical = 100 }
+    budget_forecast_percent   = { warning = 100 }
   }
 }
 
@@ -1205,8 +1207,8 @@ run "the_overview_follows_the_house_style" {
   }
 
   assert {
-    condition     = jsonencode([for v in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.name]) == jsonencode(["provider", "account", "project", "environment"]) && alltrue([for v in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.datasource.uid == "cost" && v.multi && v.includeAll])
-    error_message = "four multi-value filters, each from the cost database"
+    condition     = jsonencode([for v in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.name]) == jsonencode(["provider", "account", "project", "environment", "budget"]) && alltrue([for v in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.datasource.uid == "cost" && v.multi && v.includeAll])
+    error_message = "four multi-value filters and the budget picker, each from the cost database"
   }
 
   assert {
@@ -1336,8 +1338,8 @@ run "cost_rules_run_sql_on_the_cost_database" {
   }
 
   assert {
-    condition     = length(flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules])) == 5 && alltrue([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : one([for d in r.data : d if d.refId == "A"]).datasourceUid == "cost" && one([for d in r.data : d if d.refId == "A"]).model.format == "table" && strcontains(one([for d in r.data : d if d.refId == "A"]).model.rawSql, "FROM cost.")])
-    error_message = "all five cost rules are SQL on the cost database, in table form"
+    condition     = length(flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules])) == 6 && alltrue([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : one([for d in r.data : d if d.refId == "A"]).datasourceUid == "cost" && one([for d in r.data : d if d.refId == "A"]).model.format == "table" && strcontains(one([for d in r.data : d if d.refId == "A"]).model.rawSql, "FROM cost.")])
+    error_message = "all six cost rules are SQL on the cost database, in table form"
   }
 
   assert {
@@ -1393,7 +1395,7 @@ run "the_cost_rules_need_cost" {
   }
 
   assert {
-    condition     = length(flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules])) == 0 && length([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).deleteRules : d.uid]) == 5
+    condition     = length(flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules])) == 0 && length([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).deleteRules : d.uid]) == 6
     error_message = "without cost, every cost rule is deleted"
   }
 }
@@ -1413,6 +1415,124 @@ run "cost_thresholds_reach_the_rules" {
   assert {
     condition     = one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r if r.uid == "cost-anomaly-warning"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 3 && one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r if r.uid == "cost-anomaly-critical"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 6 && one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r if r.uid == "cost-untagged-new-warning"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 1.5 && one([for d in one([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r if r.uid == "cost-budget-spent-critical"]).data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) == 100
     error_message = "the cost thresholds reach the rules; budgets alert past 100 %"
+  }
+}
+
+run "budget_levels_reach_the_rules" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    cost       = { providers = ["aws", "databricks"] }
+    thresholds = merge(var.thresholds, { budget_spent_percent = { warning = 70, critical = 95 }, budget_forecast_percent = { warning = 110 } })
+  }
+
+  assert {
+    condition = jsonencode({ for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r.uid => one([for d in r.data : d.model.conditions[0].evaluator.params[0] if d.refId == "C"]) if startswith(r.uid, "cost-budget-") }) == jsonencode({
+      "cost-budget-forecast-warning" = 110
+      "cost-budget-spent-critical"   = 95
+      "cost-budget-spent-warning"    = 70
+    })
+    error_message = "budget_spent_percent drives both month-to-date severities, budget_forecast_percent the forecast's warning"
+  }
+
+  assert {
+    condition     = jsonencode([for s in one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p if p.id == 3]).fieldConfig.defaults.thresholds.steps : s.value]) == jsonencode([null, 70, 95]) && jsonencode([for s in one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p if p.id == 2]).fieldConfig.defaults.thresholds.steps : s.value]) == jsonencode([null, 110])
+    error_message = "the budget tiles colour at the configured levels, not a fixed 80 % and 100 %"
+  }
+
+  assert {
+    condition     = jsonencode([for s in one([for p in jsondecode(output.files["grafana/dashboards/Cost/project.json"]).panels : p if p.id == 4]).fieldConfig.defaults.thresholds.steps : s.value]) == jsonencode([null, 70, 95])
+    error_message = "the project's budget gauge colours at the configured levels"
+  }
+}
+
+run "the_default_budget_levels_add_a_month_to_date_warning" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    cost = { providers = ["aws"] }
+  }
+
+  assert {
+    condition     = jsonencode(sort([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r.uid if startswith(r.uid, "cost-budget-")])) == jsonencode(["cost-budget-forecast-warning", "cost-budget-spent-critical", "cost-budget-spent-warning"])
+    error_message = "the month to date warns at 80 % and is critical at 100 %; the forecast warns at 100 %"
+  }
+}
+
+run "an_alert_turned_off_is_deleted" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    cost   = { providers = ["aws"] }
+    alerts = { budget_forecast = false, budget_spent = true, target_down = false }
+  }
+
+  assert {
+    condition     = !contains([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r.uid], "cost-budget-forecast-warning") && contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).deleteRules : d.uid], "cost-budget-forecast-warning")
+    error_message = "a rule turned off isn't provisioned, and Grafana is told to delete it"
+  }
+
+  assert {
+    condition     = contains([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r.uid], "cost-budget-spent-warning") && contains([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-cost.json"]).groups : gr.rules]) : r.uid], "cost-budget-spent-critical")
+    error_message = "a rule set true stays on, both severities"
+  }
+
+  assert {
+    condition     = contains([for d in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).deleteRules : d.uid], "host-target-down-critical") && !contains([for r in flatten([for gr in jsondecode(output.files["grafana/provisioning/alerting/rules-host.json"]).groups : gr.rules]) : r.uid], "host-target-down-critical")
+    error_message = "host rules turn off the same way"
+  }
+}
+
+run "the_budgets_row_charts_each_budget" {
+  command = plan
+
+  module {
+    source = "./grafana"
+  }
+
+  variables {
+    cost       = { providers = ["aws", "databricks"], budgets = ["total/total", "provider/aws", "provider/databricks", "project/web"] }
+    thresholds = merge(var.thresholds, { budget_spent_percent = { warning = 70, critical = 95 } })
+  }
+
+  assert {
+    condition     = jsonencode(one([for v in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).templating.list : v.current.value if v.name == "budget"])) == jsonencode(["total/total", "provider/aws", "provider/databricks"])
+    error_message = "the budget variable picks the total and the providers by default"
+  }
+
+  assert {
+    condition     = alltrue([for id in [33, 34] : one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p.repeat if p.id == id]) == "budget"])
+    error_message = "this month and month over month repeat per budget"
+  }
+
+  assert {
+    condition = alltrue([for id in [33, 34] : jsonencode([
+      for o in one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p if p.id == id]).fieldConfig.overrides : one([for pr in o.properties : pr.value.fixedColor if pr.id == "color"])
+      if contains(["warning", "critical"], o.matcher.options)
+    ]) == jsonencode(["yellow", "red"])])
+    error_message = "each chart draws the warning and critical levels as yellow and red lines"
+  }
+
+  assert {
+    condition     = strcontains(one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p.targets[0].rawSql if p.id == 33]), "budget * 70 / 100.0 AS warning") && strcontains(one([for p in jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels : p.targets[0].rawSql if p.id == 34]), "monthly_usd * 95 / 100.0")
+    error_message = "the level lines are at the configured budget_spent_percent amounts"
+  }
+
+  assert {
+    condition     = !strcontains(jsondecode(output.files["grafana/dashboards/Cost/overview.json"]).panels[0].targets[0].rawSql, "budget_key")
+    error_message = "the budget variable filters only its own charts"
   }
 }
 
