@@ -63,7 +63,7 @@ sweeps, and posts nothing.
 ```hcl
 module "guardrails" {
   source  = "Jaws-Platform/jaws-monitoring/aws//modules/guardrails"
-  version = "0.11.0" # x-release-please-version
+  version = "0.12.0" # x-release-please-version
 
   name   = "acme-monitoring"
   emails = ["billing@example.com"]
