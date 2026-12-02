@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import pyarrow as pa
 
 # Bump to rebuild every normalized object: part of every source signature.
-MAPPER_VERSION = "2"  # 2: every output gains its CSV twin
+MAPPER_VERSION = "3"  # 2: every output gains its CSV twin; 3: resource names, types and runs
 
 _TIMESTAMP = pa.timestamp("ms", tz="UTC")
 _TAGS = pa.map_(pa.string(), pa.string())
@@ -28,6 +28,8 @@ _FOCUS_FIELDS = [
     ("SkuId", pa.string()),
     ("RegionId", pa.string()),
     ("ResourceId", pa.string()),
+    ("ResourceName", pa.string()),
+    ("ResourceType", pa.string()),
     ("ConsumedQuantity", pa.float64()),
     ("ConsumedUnit", pa.string()),
     ("ListCost", pa.float64()),
@@ -73,10 +75,13 @@ def promoted_column(name: str) -> str:
 
 
 def focus_schema(promoted_tags: Sequence[str]) -> pa.Schema:
-    """FOCUS columns, then one x_<tag> column per promoted tag, then x_Serverless and x_Source."""
+    """FOCUS columns, then one x_<tag> column per promoted tag, then x_Serverless, the
+    Databricks run columns (x_RunId, x_RunName, x_RunAs), x_WorkspaceUrl and x_Source."""
     fields = [pa.field(name, kind) for name, kind in _FOCUS_FIELDS]
     fields += [pa.field(promoted_column(tag), pa.string()) for tag in promoted_tags]
-    fields += [pa.field("x_Serverless", pa.bool_()), pa.field("x_Source", pa.string())]
+    fields += [pa.field("x_Serverless", pa.bool_())]
+    fields += [pa.field(name, pa.string()) for name in ("x_RunId", "x_RunName", "x_RunAs", "x_WorkspaceUrl")]
+    fields += [pa.field("x_Source", pa.string())]
     return pa.schema(fields)
 
 

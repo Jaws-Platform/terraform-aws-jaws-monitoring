@@ -29,13 +29,25 @@ The FOCUS table has the FOCUS 1.2 columns `ProviderName`, `BillingAccountId`,
 `BillingAccountName`, `SubAccountId`, `SubAccountName`, `BillingPeriodStart`,
 `ChargePeriodStart`, `ChargePeriodEnd`, `ChargeCategory`, `ChargeClass`,
 `ServiceName`, `ServiceCategory`, `SkuId`, `RegionId`, `ResourceId`,
-`ConsumedQuantity`, `ConsumedUnit`, `ListCost`, `BilledCost`, `EffectiveCost`,
-`BillingCurrency` and `Tags`, then one `x_<tag>` column per promoted tag,
-`x_Serverless` and `x_Source`. It is FOCUS-aligned, not certified.
+`ResourceName`, `ResourceType`, `ConsumedQuantity`, `ConsumedUnit`,
+`ListCost`, `BilledCost`, `EffectiveCost`, `BillingCurrency` and `Tags`, then
+one `x_<tag>` column per promoted tag, `x_Serverless`, `x_RunId`, `x_RunName`,
+`x_RunAs`, `x_WorkspaceUrl` and `x_Source`. It is FOCUS-aligned, not
+certified.
+
+For Databricks, `ResourceId` is the first of the job, pipeline, warehouse,
+serving endpoint, app, database instance, cluster or instance pool that the
+usage names, and `ResourceType` says which (`job`, `pipeline`, `warehouse`,
+`endpoint`, `app`, `database_instance`, `cluster`, `instance_pool`).
+`ResourceName` is the job's, endpoint's or app's name when Databricks gives
+one, and null otherwise. `x_RunId` and `x_RunName` are the job run's,
+`x_RunAs` is the identity it ran as, and `x_WorkspaceUrl` is the workspace's
+URL from the exported `workspaces` table. AWS rows leave the `x_Run*` and
+`x_WorkspaceUrl` columns null.
 
 Each `data.parquet` has a twin beside it, `data.csv.gz`, with the same rows,
 columns and metadata. The monitoring node loads the twin with Postgres's
-`COPY` and has no Parquet reader. Its format, `csv-twin-1`:
+`COPY` and has no Parquet reader. Its format, `csv-twin-2`:
 
 - gzip, UTF-8, a header row, columns in the Parquet's order;
 - every value quoted; a NULL is an unquoted empty field, so `""` stays an

@@ -76,6 +76,8 @@ def map_aws_rows(
         for tag, value in promote(out["Tags"], promoted_tags).items():
             out[promoted_column(tag)] = value
         out["x_Serverless"] = None
+        for name in ("x_RunId", "x_RunName", "x_RunAs", "x_WorkspaceUrl"):  # Databricks only
+            out[name] = None
         out["x_Source"] = source
         mapped.append(out)
     return mapped

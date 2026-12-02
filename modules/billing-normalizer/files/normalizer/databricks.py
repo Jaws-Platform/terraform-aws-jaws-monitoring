@@ -40,9 +40,16 @@ SERVICE_CATEGORIES: dict[str, str] = {
 }
 
 # usage_metadata fields that name the resource a charge belongs to; the first set one wins.
-RESOURCE_ID_FIELDS: tuple[str, ...] = (
-    "job_id", "dlt_pipeline_id", "warehouse_id", "endpoint_id", "app_id",
-    "database_instance_id", "cluster_id", "instance_pool_id",
+# Each gives the row's ResourceType, and the field holding its name, if it has one.
+RESOURCE_FIELDS: tuple[tuple[str, str, str | None], ...] = (
+    ("job_id", "job", "job_name"),
+    ("dlt_pipeline_id", "pipeline", None),
+    ("warehouse_id", "warehouse", None),
+    ("endpoint_id", "endpoint", "endpoint_name"),
+    ("app_id", "app", "app_name"),
+    ("database_instance_id", "database_instance", None),
+    ("cluster_id", "cluster", None),
+    ("instance_pool_id", "instance_pool", None),
 )
 
 _USAGE = re.compile(r"/table=usage/billing_period=(\d{4}-\d{2})/run=([^/]+)/")
@@ -110,12 +117,25 @@ def _match_price(row: Mapping, prices_by_sku: Mapping[str, list[Mapping]]) -> Ma
     return None
 
 
-def _resource_id(metadata: Mapping | None) -> str | None:
-    for field in RESOURCE_ID_FIELDS:
-        value = (metadata or {}).get(field)
-        if value:
-            return str(value)
-    return None
+def _text(value) -> str | None:
+    return str(value) if value else None
+
+
+def _resource(metadata: Mapping | None) -> tuple[str | None, str | None, str | None]:
+    """The row's ResourceType, ResourceId and ResourceName: the first resource field set."""
+    metadata = metadata or {}
+    for field, kind, name_field in RESOURCE_FIELDS:
+        if metadata.get(field):
+            return kind, str(metadata[field]), _text(metadata.get(name_field)) if name_field else None
+    return None, None, None
+
+
+def _https(url) -> str | None:
+    """A workspace URL as https://host, however the table writes it."""
+    if not url:
+        return None
+    url = str(url).rstrip("/")
+    return url if url.startswith(("https://", "http://")) else f"https://{url}"
 
 
 def map_databricks_rows(
@@ -134,6 +154,7 @@ def map_databricks_rows(
     for price in prices:
         prices_by_sku.setdefault(price.get("sku_name"), []).append(price)
     names_from_table = {str(w["workspace_id"]): w["workspace_name"] for w in workspaces if w.get("workspace_name")}
+    urls = {str(w["workspace_id"]): _https(w.get("workspace_url")) for w in workspaces}
 
     rows, unpriced = [], 0
     for row in usage:
@@ -153,6 +174,8 @@ def map_databricks_rows(
         product = row.get("billing_origin_product")
         tags = dict(row.get("custom_tags") or {})
         promoted = promote(tags, promoted_tags)
+        metadata = row.get("usage_metadata") or {}
+        resource_type, resource_id, resource_name = _resource(metadata)
         if "Project" in promoted and promoted["Project"] is None:
             promoted["Project"] = workspace_projects.get(workspace_id) or workspace_projects.get(workspace_name)
 
@@ -171,7 +194,9 @@ def map_databricks_rows(
             "ServiceCategory": SERVICE_CATEGORIES.get(product, "Other"),
             "SkuId": row.get("sku_name"),
             "RegionId": None,
-            "ResourceId": _resource_id(row.get("usage_metadata")),
+            "ResourceId": resource_id,
+            "ResourceName": resource_name,
+            "ResourceType": resource_type,
             "ConsumedQuantity": float(quantity),
             "ConsumedUnit": row.get("usage_unit"),
             "ListCost": cost,
@@ -184,6 +209,10 @@ def map_databricks_rows(
             out[promoted_column(tag)] = value
         features = row.get("product_features") or {}
         out["x_Serverless"] = features.get("is_serverless")
+        out["x_RunId"] = _text(metadata.get("job_run_id"))
+        out["x_RunName"] = _text(metadata.get("run_name"))
+        out["x_RunAs"] = _text((row.get("identity_metadata") or {}).get("run_as"))
+        out["x_WorkspaceUrl"] = urls.get(workspace_id)
         out["x_Source"] = source
         rows.append(out)
     return rows, unpriced
