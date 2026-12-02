@@ -7,6 +7,9 @@
 #   node        modules/monitoring-node, <name>: the instance running Grafana,
 #               Prometheus and the exporters, reading normalized/ into its
 #               cost database
+#   guardrails  modules/guardrails, with `guardrails`: the account's AWS
+#               Budgets, its anomaly monitor, and the guard that sweeps task
+#               instances and alerts on unaccounted ones, outside the node
 #
 # It only wires the two submodules together. Each can be used on its own, and
 # both keep their own defaults and input validation: an input left null here
@@ -69,4 +72,21 @@ module "node" {
   alerts               = var.alerts
   slack                = var.slack
   cost                 = local.node_cost
+}
+
+module "guardrails" {
+  source = "./modules/guardrails"
+  count  = var.guardrails == null ? 0 : 1
+
+  name                  = var.name
+  emails                = var.guardrails.emails
+  budget                = var.guardrails.budget
+  daily_budget          = var.guardrails.daily_budget
+  anomaly               = var.guardrails.anomaly
+  slack                 = var.slack
+  task_purpose          = var.guardrails.task_purpose
+  records               = var.runs == null ? null : { bucket = var.bucket_name, prefix = var.runs.prefixes[0] }
+  task_sweep            = var.guardrails.task_sweep
+  unaccounted_instances = var.guardrails.unaccounted_instances
+  sustained_vcpus       = var.guardrails.sustained_vcpus
 }

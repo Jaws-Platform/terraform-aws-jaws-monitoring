@@ -65,6 +65,12 @@ mock_provider "aws" {
       arn = "arn:aws:iam::123456789012:role/acme-monitoring"
     }
   }
+
+  mock_resource "aws_ce_anomaly_monitor" {
+    defaults = {
+      arn = "arn:aws:ce::123456789012:anomalymonitor/00000000-0000-0000-0000-000000000000"
+    }
+  }
 }
 
 mock_provider "archive" {}
@@ -158,5 +164,49 @@ run "the_root_passes_budgets_levels_and_alerts_to_the_node" {
   assert {
     condition     = output.node.instance_id == "i-0123456789abcdef0"
     error_message = "the node plans with them"
+  }
+}
+
+run "the_root_has_no_guardrails_unless_set" {
+  command = plan
+
+  variables {
+    aws = { delivery_prefix = "raw/provider=aws/source=data-exports/acme-focus-daily" }
+  }
+
+  assert {
+    condition     = length(module.guardrails) == 0 && output.guardrails == null
+    error_message = "without guardrails nothing is planned for them"
+  }
+}
+
+run "the_root_wires_the_guardrails" {
+  command = plan
+
+  variables {
+    aws  = { delivery_prefix = "raw/provider=aws/source=data-exports/acme-focus-daily" }
+    runs = { prefixes = ["raw/provider=jaws/source=task-runs"], join_tags = ["RunId", "TaskId"] }
+    slack = {
+      channels = { platform = "/acme/monitoring/slack/platform" }
+      routes   = { host = "platform", pipeline = "platform" }
+    }
+    guardrails = {
+      emails                = ["billing@example.com"]
+      budget                = { amount_usd = 250, forecast = false }
+      daily_budget          = { amount_usd = 60 }
+      anomaly               = { floor_usd = 2 }
+      task_sweep            = { default_max_hours = 6 }
+      unaccounted_instances = { accounted_tags = { ManagedBy = ["ACME"], Project = ["monitoring"] } }
+    }
+  }
+
+  assert {
+    condition     = output.guardrails.budget_names.monthly == "acme-monitoring-aws-monthly" && output.guardrails.budget_names.daily == "acme-monitoring-aws-daily" && output.guardrails.guard_function_name == "acme-monitoring-guardrails"
+    error_message = "the guardrails are named from the root's name"
+  }
+
+  assert {
+    condition     = jsonencode(jsondecode(module.guardrails[0].guard_config_json).records) == jsonencode({ bucket = "acme-billing", prefix = "raw/provider=jaws/source=task-runs" }) && jsondecode(module.guardrails[0].guard_config_json).webhooks.host == "/acme/monitoring/slack/platform"
+    error_message = "the guard uses the billing bucket's run records and the root's Slack webhooks"
   }
 }
