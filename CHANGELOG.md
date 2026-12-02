@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.11.0...v0.12.0) (2026-12-02)
+
+
+### Features
+
+* **guardrails:** add budgets, anomaly detection and a guard that sweeps and checks instances ([#39](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/issues/39)) ([1b55ac6](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/commit/1b55ac696da143b7d1e8d6b514adbfff6426352e))
+
 ## [0.11.0](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/compare/v0.10.0...v0.11.0) (2026-12-02)
 
 
