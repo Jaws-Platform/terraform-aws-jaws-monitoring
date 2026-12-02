@@ -18,7 +18,9 @@ It holds the cost pipeline (the bucket every source delivers into, the
 organization-wide AWS export, and the normalizer that turns every delivery into
 one table) and the monitoring node that shows it: Grafana with cost and host
 dashboards, alert rules, Slack, an optional off-hours schedule, and a watchdog
-outside the node. It is one of the
+outside the node. Its guardrails add the spending alerts AWS runs itself:
+budgets, anomaly detection, a scheduled sweep of task instances and an alert on
+instances nothing accounts for. It is one of the
 [Jaws](https://github.com/Jaws-Platform/jaws) module families, and has no
 dependency on Jaws: names, accounts and prefixes are plain inputs.
 
@@ -29,6 +31,7 @@ dependency on Jaws: names, accounts and prefixes are plain inputs.
 | [`billing-bucket`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/billing-bucket) | The bucket every billing source delivers into. Raw deliveries are never deleted; the normalized layer is rebuildable from them | the account that runs the platform |
 | [`aws-billing-export`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/aws-billing-export) | The FOCUS 1.2 daily AWS Data Export, in Parquet, delivered to that bucket, across accounts if needed | the account whose bill it exports: the payer, for every account of an organization |
 | [`billing-normalizer`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/billing-normalizer) | An hourly Lambda that rebuilds each changed billing period of every source as FOCUS-aligned Parquet, and task-run records as an event table | the account that runs the platform |
+| [`guardrails`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/guardrails) | Spending guardrails AWS runs: a monthly and a daily AWS Budget, a Cost Anomaly Detection monitor, and a guard Lambda every 5 minutes that sweeps task instances past their lifetime and alerts on unaccounted instances and sustained vCPUs | the account that runs the platform |
 | [`monitoring-node`](https://github.com/Jaws-Platform/terraform-aws-jaws-monitoring/tree/main/modules/monitoring-node) | One Graviton instance running Grafana (on Postgres), Prometheus and the exporters in Docker Compose, with a separate data volume, optional HTTPS, a host health dashboard, host and pipeline alert rules, Slack routing, a cost database loaded from the normalized billing data, and a config bundle that changes without replacing the instance | the account that runs the platform |
 
 **The root module** wires the normalizer into the node, in the account that
@@ -102,6 +105,7 @@ No providers.
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| guardrails | ./modules/guardrails | n/a |
 | node | ./modules/monitoring-node | n/a |
 | normalizer | ./modules/billing-normalizer | n/a |
 
@@ -130,6 +134,7 @@ No resources.
 | domain | The name Grafana is served at over HTTPS (Caddy, Let's Encrypt). Null: no ingress at all; reach Grafana through a Session Manager port forward. | `string` | `null` | no |
 | extra\_alert\_rules | More alert rules: a name to a Grafana alerting provisioning document (YAML), provisioned as rules-extra-<name>.json. Every rule needs labels area (host, pipeline or cost) and severity (warning or critical). To remove a rule, keep its uid under deleteRules in the same document. | `map(string)` | `null` | no |
 | extra\_dashboards | More dashboards to provision: "<Folder>/<name>.json" (the folder is created in Grafana) to the dashboard's JSON, which needs a uid and a title. | `map(string)` | `null` | no |
+| guardrails | The AWS-side spending guardrails (modules/guardrails), in the same account: `emails`, and each guardrail as that module's input of the same name (`budget`, `daily_budget`, `anomaly`, `task_purpose`, `task_sweep`, `unaccounted_instances`, `sustained_vcpus`). The guard posts through `slack`, and reads and writes task runs' records in the billing bucket under the first of `runs.prefixes`. null for none. | <pre>object({<br/>    emails = optional(list(string), [])<br/>    budget = optional(object({<br/>      amount_usd       = number<br/>      warning_percent  = optional(number, 80)<br/>      critical_percent = optional(number, 100)<br/>      forecast_percent = optional(number, 100)<br/>      forecast         = optional(bool, true)<br/>    }))<br/>    daily_budget = optional(object({<br/>      amount_usd       = number<br/>      warning_percent  = optional(number, 80)<br/>      critical_percent = optional(number, 100)<br/>    }))<br/>    anomaly = optional(object({<br/>      floor_usd = number<br/>    }))<br/>    task_purpose = optional(string, "ci-task")<br/>    task_sweep = optional(object({<br/>      default_max_hours = number<br/>      setup_hours       = optional(number, 1)<br/>    }))<br/>    unaccounted_instances = optional(object({<br/>      accounted_tags = map(list(string))<br/>      grace_minutes  = optional(number, 5)<br/>    }))<br/>    sustained_vcpus = optional(object({<br/>      vcpus = number<br/>      hours = number<br/>    }))<br/>  })</pre> | `null` | no |
 | images | Container images to use instead of the module's digest-pinned defaults, by service name (see the README). | `map(string)` | `null` | no |
 | instance\_type | The instance type, arm64 (Graviton). A T type runs with standard CPU credits, so a burst never bills extra; watch its credit balance. | `string` | `null` | no |
 | normalized\_prefix | Where the normalized layer is written: `billing-bucket`'s `normalized_prefix`. No leading or trailing slash. | `string` | `null` | no |
@@ -152,6 +157,7 @@ No resources.
 
 | Name | Description |
 | ---- | ----------- |
+| guardrails | The guardrails' outputs, or null without `guardrails`: the budgets' names, the anomaly monitor's ARN, and the guard's function and state parameter. |
 | node | The monitoring node's outputs: its instance, address, role, config bucket, parameters, data volume, Grafana URL and watchdog. |
 | normalizer | The billing normalizer's outputs: its function, role, log group, schedule, and where it writes. |
 | off\_hours\_page\_domain\_name | The off-hours page's CloudFront domain name (null without the page). |

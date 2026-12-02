@@ -31,3 +31,13 @@ output "off_hours_page_domain_name" {
   description = "The off-hours page's CloudFront domain name (null without the page)."
   value       = module.node.off_hours_page_domain_name
 }
+
+output "guardrails" {
+  description = "The guardrails' outputs, or null without `guardrails`: the budgets' names, the anomaly monitor's ARN, and the guard's function and state parameter."
+  value = var.guardrails == null ? null : {
+    budget_names          = module.guardrails[0].budget_names
+    anomaly_monitor_arn   = module.guardrails[0].anomaly_monitor_arn
+    guard_function_name   = module.guardrails[0].guard_function_name
+    guard_state_parameter = module.guardrails[0].guard_state_parameter
+  }
+}

@@ -283,3 +283,39 @@ variable "databricks_workspace_tag" {
   type        = string
   default     = null
 }
+
+variable "guardrails" {
+  description = "The AWS-side spending guardrails (modules/guardrails), in the same account: `emails`, and each guardrail as that module's input of the same name (`budget`, `daily_budget`, `anomaly`, `task_purpose`, `task_sweep`, `unaccounted_instances`, `sustained_vcpus`). The guard posts through `slack`, and reads and writes task runs' records in the billing bucket under the first of `runs.prefixes`. null for none."
+  type = object({
+    emails = optional(list(string), [])
+    budget = optional(object({
+      amount_usd       = number
+      warning_percent  = optional(number, 80)
+      critical_percent = optional(number, 100)
+      forecast_percent = optional(number, 100)
+      forecast         = optional(bool, true)
+    }))
+    daily_budget = optional(object({
+      amount_usd       = number
+      warning_percent  = optional(number, 80)
+      critical_percent = optional(number, 100)
+    }))
+    anomaly = optional(object({
+      floor_usd = number
+    }))
+    task_purpose = optional(string, "ci-task")
+    task_sweep = optional(object({
+      default_max_hours = number
+      setup_hours       = optional(number, 1)
+    }))
+    unaccounted_instances = optional(object({
+      accounted_tags = map(list(string))
+      grace_minutes  = optional(number, 5)
+    }))
+    sustained_vcpus = optional(object({
+      vcpus = number
+      hours = number
+    }))
+  })
+  default = null
+}

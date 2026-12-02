@@ -27,6 +27,7 @@ export const SCOPES = {
   "aws-billing-export": "The aws-billing-export module in modules/aws-billing-export",
   "billing-bucket": "The billing-bucket module in modules/billing-bucket",
   "billing-normalizer": "The billing-normalizer module in modules/billing-normalizer",
+  guardrails: "The guardrails module in modules/guardrails",
   "monitoring-node": "The monitoring-node module in modules/monitoring-node",
   examples: "The examples in examples/ and the root module that composes the modules",
   repo: "README, CONTRIBUTING, AGENTS, commitlint, the PR and issue templates, and repository tooling",
