@@ -40,7 +40,9 @@ class ParquetTest(unittest.TestCase):
     def test_schema_lists_focus_columns_then_promoted_then_extensions(self):
         names = focus_schema(["Project", "Component"]).names
         self.assertEqual(names[:3], ["ProviderName", "BillingAccountId", "BillingAccountName"])
-        self.assertEqual(names[-4:], ["x_Project", "x_Component", "x_Serverless", "x_Source"])
+        self.assertEqual(names[-8:], ["x_Project", "x_Component", "x_Serverless", "x_RunId", "x_RunName", "x_RunAs",
+                                      "x_WorkspaceUrl", "x_Source"])
+        self.assertEqual(names[names.index("ResourceId"):][:3], ["ResourceId", "ResourceName", "ResourceType"])
 
     def test_read_rows_reads_only_the_requested_columns_that_exist(self):
         schema = pa.schema([("a", pa.string()), ("b", pa.float64()), ("c", pa.map_(pa.string(), pa.string()))])

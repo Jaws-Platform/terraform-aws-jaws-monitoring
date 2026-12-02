@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Run the real monitoring-cost-sync against a real Postgres (the pinned image)
-# and a fake S3 holding the normalizer's contract fixtures (csv-twin-1), and
+# and a fake S3 holding the normalizer's contract fixtures (csv-twin-2), and
 # check what lands in the cost database and in the metrics. Needs docker and
 # python3; nothing touches a cloud.
 set -euo pipefail
@@ -97,6 +97,7 @@ expect first_sync "normalizer failed" "$(metric monitoring_normalizer_last_run_f
 expect first_sync "a NULL" "$(q "select count(*) from cost.lines where resource_id is null")" 1
 expect first_sync "Databricks serverless" "$(q "select serverless from cost.lines where provider = 'databricks'")" t
 expect first_sync "a tag" "$(q "select project from cost.lines where tags->>'RunId' = 'r1'")" braveheart-trainer
+expect first_sync "a Databricks job" "$(q "select concat_ws(' ', resource_type, resource_id, resource_name, run_id, run_name, run_as, workspace_url) from cost.lines where provider = 'databricks'")" "job job-1 nightly-etl run-7 nightly-etl svc-etl https://dbc-1234.cloud.databricks.com"
 echo "cost sync (postgres): first_sync_loads_every_output"
 
 # task_runs_merge_their_events_and_cost
@@ -148,7 +149,7 @@ before="$(q 'select max(loaded_at) from cost.loads')"
 q "update cost.meta set value = '0' where name = 'schema_version'" > /dev/null
 sync || fail "a_schema_version_change_rebuilds: the run failed"
 expect rebuilt "reloaded outputs" "$(q "select count(*) from cost.loads where loaded_at > '$before'")" 2
-expect rebuilt "version" "$(q "select value from cost.meta where name = 'schema_version'")" 3
+expect rebuilt "version" "$(q "select value from cost.meta where name = 'schema_version'")" 4
 expect rebuilt "rows" "$(q 'select count(*) from cost.lines')" 1
 echo "cost sync (postgres): a_schema_version_change_rebuilds"
 
@@ -294,6 +295,15 @@ echo "cost sync (postgres): the_all_in_adds_the_workspaces_aws_rows_in_any_tag_k
 # a_workspace_without_a_name_is_shown_by_its_id
 expect all_in_id "ws-2" "$(at "$now" "select concat_ws(' ', round(databricks_cost::numeric, 2), round(aws_cost::numeric, 2), round(all_in_cost::numeric, 2)) from cost.databricks_all_in where workspace = 'ws-2' and day = '2026-11-20'")" "1.00 0.00 1.00"
 echo "cost sync (postgres): a_workspace_without_a_name_is_shown_by_its_id"
+
+# databricks_resources_show_each_job_under_its_latest_name
+expect resources "jobs" "$(at "$now" "select string_agg(concat_ws(' ', resource_id, coalesce(resource_name, 'null'), runs, dbus, round(cost::numeric, 2)), ',' order by resource_id) from (select resource_id, resource_name, count(distinct run_id) as runs, sum(dbus) as dbus, sum(list_cost) as cost from cost.databricks_resources where resource_type = 'job' group by 1, 2) x")" "501 etl 2 6 3.00,502 null 1 4 2.00"
+expect resources "kinds" "$(at "$now" "select string_agg(distinct resource_type || '=' || resource_id || '=' || coalesce(resource_name, resource_id), ',') from cost.databricks_resources where resource_type <> 'job'")" "endpoint=e-1=churn,warehouse=w-9=w-9"
+expect resources "a job's link" "$(at "$now" "select string_agg(distinct coalesce(url, 'null'), ',') from cost.databricks_resources where resource_id = '501'")" "https://dbc-3.cloud.databricks.com/jobs/501"
+expect resources "no link but a job's" "$(at "$now" "select count(*) from cost.databricks_resources where resource_type <> 'job' and url is not null")" 0
+expect resources "rows without a resource" "$(at "$now" "select count(*) from cost.databricks_resources where workspace_id <> 'ws-3'")" 0
+expect resources "what's filtered" "$(at "$now" "select string_agg(distinct workspace || ' ' || product || ' ' || serverless, ',') from cost.databricks_resources where resource_id = '502'")" "analytics JOBS false"
+echo "cost sync (postgres): databricks_resources_show_each_job_under_its_latest_name"
 
 # the_workspace_tag_is_the_callers
 views_config DatabricksWorkspace

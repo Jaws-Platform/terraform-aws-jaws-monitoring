@@ -1681,6 +1681,16 @@ run "the_databricks_board_follows_the_house_style" {
     condition     = length([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if contains([12, 22, 32, 42], p.id)]) == 4
     error_message = "its main panels are there"
   }
+
+  assert {
+    condition     = alltrue([for i in [35, 36, 37] : strcontains(one([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if p.id == i]).targets[0].rawSql, "cost.databricks_resources") && strcontains(one([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if p.id == i]).targets[0].rawSql, "'__all' IN ($workspace)") && strcontains(one([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if p.id == i]).targets[0].rawSql, "'__all' IN ($product)")])
+    error_message = "the jobs, the warehouses and endpoints, and the top 10 jobs read the resources view, filtered by workspace and product"
+  }
+
+  assert {
+    condition     = jsonencode(flatten([for o in one([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if p.id == 35]).fieldConfig.overrides : [for pr in o.properties : pr.value[0].url if pr.id == "links"] if o.matcher.options == "Job"])) == jsonencode(["$${__data.fields.url}"]) && length([for o in one([for p in jsondecode(output.files["grafana/dashboards/Cost/databricks.json"]).panels : p if p.id == 35]).fieldConfig.overrides : o if o.matcher.options == "url" && o.properties[0].id == "custom.hidden"]) == 1
+    error_message = "a job's name opens it in its workspace, through the hidden url column"
+  }
 }
 
 run "the_databricks_board_says_list_price" {

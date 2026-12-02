@@ -171,7 +171,7 @@ class RunTest(unittest.TestCase):
         run(store, CONFIG, NOW)
         store.puts.clear()
 
-        with mock.patch("normalizer.schema.MAPPER_VERSION", "3"):
+        with mock.patch("normalizer.schema.MAPPER_VERSION", "next"):
             run(store, CONFIG, NOW + timedelta(hours=1))
 
         self.assertEqual(store.puts[:6], [twin(RUNS_KEY), RUNS_KEY, twin(AWS_KEY), AWS_KEY, twin(DATABRICKS_KEY), DATABRICKS_KEY])

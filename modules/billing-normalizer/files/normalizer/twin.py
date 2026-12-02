@@ -1,4 +1,4 @@
-"""The CSV twin of a normalized output (csv-twin-1), for the monitoring node.
+"""The CSV twin of a normalized output (csv-twin-2), for the monitoring node.
 
 The node loads its cost data with Postgres's COPY, and has no Parquet reader.
 So each output is also written as gzip CSV that COPY reads exactly:
@@ -39,7 +39,7 @@ def _cell(value, kind: pa.DataType):
 
 
 def write_twin(rows: Sequence[Mapping], schema: pa.Schema) -> bytes:
-    """The rows as csv-twin-1: gzip bytes, one column per schema field, in order.
+    """The rows as csv-twin-2: gzip bytes, one column per schema field, in order.
 
     Rows are streamed through gzip, so only the compressed twin is ever held:
     the Lambda already holds the rows and the Parquet.

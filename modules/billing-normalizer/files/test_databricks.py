@@ -140,5 +140,58 @@ class MapDatabricksRowsTest(unittest.TestCase):
         self.assertEqual(row["x_Source"], "src")
 
 
+class ResourceColumnsTest(unittest.TestCase):
+    def resource(self, **metadata):
+        [row], _ = mapped([usage(usage_metadata=metadata, identity_metadata={"run_as": "svc-etl"})])
+        return row
+
+    def test_a_job_has_its_name_its_run_and_who_ran_it(self):
+        row = self.resource(job_id="42", job_name="nightly-etl", job_run_id="9001", run_name="nightly-etl #12",
+                            cluster_id="c-1")
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), ("job", "42", "nightly-etl"))
+        self.assertEqual((row["x_RunId"], row["x_RunName"], row["x_RunAs"]), ("9001", "nightly-etl #12", "svc-etl"))
+
+    def test_a_job_without_a_name_has_a_null_name(self):
+        row = self.resource(job_id="43", job_name=None, job_run_id="9002")
+        self.assertEqual((row["ResourceType"], row["ResourceId"]), ("job", "43"))
+        self.assertIsNone(row["ResourceName"])
+        self.assertEqual(row["x_RunId"], "9002")
+        self.assertIsNone(row["x_RunName"])
+
+    def test_a_pipeline(self):
+        row = self.resource(dlt_pipeline_id="p-1")
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), ("pipeline", "p-1", None))
+
+    def test_a_warehouse_has_no_name(self):
+        row = self.resource(warehouse_id="w-1")
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), ("warehouse", "w-1", None))
+        self.assertIsNone(row["x_RunId"])
+
+    def test_an_endpoint_has_its_name(self):
+        row = self.resource(endpoint_id="e-1", endpoint_name="churn-model")
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), ("endpoint", "e-1", "churn-model"))
+
+    def test_an_app_has_its_name(self):
+        row = self.resource(app_id="a-1", app_name="cost-explorer")
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), ("app", "a-1", "cost-explorer"))
+
+    def test_a_database_instance_a_cluster_and_a_pool(self):
+        self.assertEqual(self.resource(database_instance_id="d-1")["ResourceType"], "database_instance")
+        self.assertEqual(self.resource(cluster_id="c-1")["ResourceType"], "cluster")
+        self.assertEqual(self.resource(instance_pool_id="i-1")["ResourceType"], "instance_pool")
+
+    def test_no_resource(self):
+        [row], _ = mapped([usage()])
+        self.assertEqual((row["ResourceType"], row["ResourceId"], row["ResourceName"]), (None, None, None))
+        self.assertEqual((row["x_RunId"], row["x_RunName"], row["x_RunAs"]), (None, None, None))
+
+    def test_the_workspace_url_comes_from_the_table_as_an_https_url(self):
+        table = [{"workspace_id": "111", "workspace_name": "prod", "workspace_url": "dbc-1.cloud.databricks.com/"},
+                 {"workspace_id": "222", "workspace_name": "dev", "workspace_url": "https://dbc-2.cloud.databricks.com"}]
+        rows, _ = mapped([usage(), usage(workspace_id="222"), usage(workspace_id="333")], workspaces=table)
+        self.assertEqual([r["x_WorkspaceUrl"] for r in rows],
+                         ["https://dbc-1.cloud.databricks.com", "https://dbc-2.cloud.databricks.com", None])
+
+
 if __name__ == "__main__":
     unittest.main()

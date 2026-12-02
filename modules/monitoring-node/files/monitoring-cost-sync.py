@@ -9,7 +9,7 @@ Otherwise:
   1. make sure the database `cost`, its schema and Grafana's read-only role
      `cost_reader` exist (a schema version change rebuilds the schema: the
      database is a cache of the bucket);
-  2. list the normalizer's CSV twins (csv-twin-1) under <prefix>/schema=focus-1.2/
+  2. list the normalizer's CSV twins (csv-twin-2) under <prefix>/schema=focus-1.2/
      and <prefix>/schema=runs-1/, never the growing _runs/ history;
   3. load every twin whose ETag changed, each in its own transaction: its old
      rows out, its new rows in, so an output is never doubled or half there,
@@ -45,7 +45,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-COST_SCHEMA_VERSION = "3"
+COST_SCHEMA_VERSION = "4"
 DEFAULT_PSQL = "docker exec -i monitoring-postgres-1 psql -U monitoring -v ON_ERROR_STOP=1"
 DEFAULT_TEXTFILE_DIR = "/var/lib/node_exporter/textfile"
 METRICS_FILE = "cost_sync.prom"
@@ -66,11 +66,14 @@ FOCUS_COLUMNS = [
     ("ChargeCategory", "charge_category", TEXT), ("ChargeClass", "charge_class", TEXT),
     ("ServiceName", "service_name", TEXT), ("ServiceCategory", "service_category", TEXT),
     ("SkuId", "sku_id", TEXT), ("RegionId", "region_id", TEXT), ("ResourceId", "resource_id", TEXT),
+    ("ResourceName", "resource_name", TEXT), ("ResourceType", "resource_type", TEXT),
     ("ConsumedQuantity", "consumed_quantity", NUMBER), ("ConsumedUnit", "consumed_unit", TEXT),
     ("ListCost", "list_cost", NUMBER), ("BilledCost", "billed_cost", NUMBER),
     ("EffectiveCost", "effective_cost", NUMBER), ("BillingCurrency", "billing_currency", TEXT),
     ("Tags", "tags", JSONB), ("x_Project", "project", TEXT), ("x_Component", "component", TEXT),
-    ("x_Environment", "environment", TEXT), ("x_Serverless", "serverless", BOOL), ("x_Source", "source", TEXT),
+    ("x_Environment", "environment", TEXT), ("x_Serverless", "serverless", BOOL), ("x_RunId", "run_id", TEXT),
+    ("x_RunName", "run_name", TEXT), ("x_RunAs", "run_as", TEXT), ("x_WorkspaceUrl", "workspace_url", TEXT),
+    ("x_Source", "source", TEXT),
 ]
 RUNS_COLUMNS = [
     ("run_key", "run_key", TEXT), ("tags", "tags", JSONB), ("event", "event", TEXT), ("at", "at", TIME),
@@ -136,8 +139,9 @@ def tag_forms(key: str) -> List[str]:
 
 
 def databricks_sql(workspace_tag: str) -> str:
-    """Databricks per day at list price, and each workspace's all-in cost: its
-    Databricks list cost plus the AWS rows whose workspace tag names it."""
+    """Databricks per day at list price, per resource (job, warehouse, endpoint, …),
+    and each workspace's all-in cost: its Databricks list cost plus the AWS rows
+    whose workspace tag names it."""
     keys = "array[" + ", ".join(lit(k) for k in tag_forms(workspace_tag)) + "]"
     return f"""
 CREATE OR REPLACE VIEW cost.databricks_daily AS
@@ -148,6 +152,32 @@ SELECT day, sub_account_id AS workspace_id, coalesce(sub_account_name, sub_accou
 FROM cost.lines
 WHERE provider = 'databricks' AND day <= cost.today()
 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8;
+
+-- Databricks per day, resource and run, at list price: the rows that name a
+-- resource. A resource shows under its latest name (jobs get renamed), and each
+-- workspace under its latest URL; url opens a job in its workspace.
+CREATE OR REPLACE VIEW cost.databricks_resources AS
+WITH r AS (
+  SELECT * FROM cost.lines WHERE provider = 'databricks' AND resource_id IS NOT NULL AND day <= cost.today()
+), names AS (
+  SELECT DISTINCT ON (sub_account_id, resource_type, resource_id) sub_account_id, resource_type, resource_id, resource_name
+  FROM r WHERE resource_name IS NOT NULL
+  ORDER BY sub_account_id, resource_type, resource_id, charge_period_start DESC, resource_name
+), urls AS (
+  SELECT DISTINCT ON (sub_account_id) sub_account_id, workspace_url
+  FROM r WHERE workspace_url IS NOT NULL ORDER BY sub_account_id, charge_period_start DESC
+)
+SELECT r.day, r.sub_account_id AS workspace_id, coalesce(r.sub_account_name, r.sub_account_id) AS workspace,
+       coalesce(r.resource_type, 'other') AS resource_type, r.resource_id, n.resource_name,
+       regexp_replace(coalesce(r.service_name, ''), '^Databricks ', '') AS product,
+       coalesce(r.serverless, false) AS serverless, r.run_id,
+       CASE WHEN r.resource_type = 'job' THEN u.workspace_url || '/jobs/' || r.resource_id END AS url,
+       sum(r.consumed_quantity) FILTER (WHERE r.consumed_unit = 'DBU') AS dbus, sum(r.billed_cost) AS list_cost
+FROM r
+LEFT JOIN names n ON n.sub_account_id IS NOT DISTINCT FROM r.sub_account_id
+                 AND n.resource_type IS NOT DISTINCT FROM r.resource_type AND n.resource_id = r.resource_id
+LEFT JOIN urls u ON u.sub_account_id IS NOT DISTINCT FROM r.sub_account_id
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10;
 
 -- The AWS side is found through the tags index (?| over the key's three forms):
 -- classic clusters' EC2 and EBS, and anything else tagged with the workspace.

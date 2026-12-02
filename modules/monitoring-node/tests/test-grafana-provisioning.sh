@@ -175,6 +175,15 @@ FROM generate_series(0, 20) AS n
 UNION ALL
 SELECT 'smoke', 'aws', 'smoke', 'AWS', '570327089884', 'production', date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
        'Usage', 'Amazon Simple Storage Service', 3, '{}'::jsonb, NULL;
+-- Databricks jobs, a warehouse and an endpoint for its resource panels, five days ago.
+INSERT INTO cost.lines (key, provider, period, provider_name, sub_account_id, sub_account_name, charge_period_start,
+                        charge_category, service_name, sku_id, resource_id, resource_name, resource_type,
+                        consumed_quantity, consumed_unit, billed_cost, tags, project, serverless, run_id, workspace_url)
+SELECT 'smoke', 'databricks', 'smoke', 'Databricks', 'ws-1', 'analytics',
+       (date_trunc('day', now() AT TIME ZONE 'UTC') - interval '5 days') AT TIME ZONE 'UTC', 'Usage', 'Databricks ' || product,
+       'SKU', id, name, kind, 1, 'DBU', 0.01, '{"Project": "alpha"}'::jsonb, 'alpha', true, run, 'https://dbc-1.cloud.databricks.com'
+FROM (VALUES ('JOBS', '1', 'etl', 'job', '11'), ('JOBS', '2', NULL, 'job', '12'), ('SQL', 'w-1', NULL, 'warehouse', NULL),
+             ('MODEL_SERVING', 'e-1', 'churn', 'endpoint', NULL)) AS r (product, id, name, kind, run);
 SQL
 }
 

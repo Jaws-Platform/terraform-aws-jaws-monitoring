@@ -41,9 +41,10 @@ FOCUS_DATABRICKS_ROWS = [{
     "SubAccountName": "jaws-shared", "BillingPeriodStart": day(1), "ChargePeriodStart": day(20),
     "ChargePeriodEnd": day(21), "ChargeCategory": "Usage", "ChargeClass": None, "ServiceName": "Databricks JOBS",
     "ServiceCategory": "Analytics", "SkuId": "PREMIUM_JOBS_SERVERLESS_COMPUTE_US_EAST_N_VIRGINIA", "RegionId": None,
-    "ResourceId": "job-1", "ConsumedQuantity": 2.0, "ConsumedUnit": "DBU", "ListCost": 1.0, "BilledCost": 1.0,
+    "ResourceId": "job-1", "ResourceName": "nightly-etl", "ResourceType": "job", "ConsumedQuantity": 2.0, "ConsumedUnit": "DBU", "ListCost": 1.0, "BilledCost": 1.0,
     "EffectiveCost": 1.0, "BillingCurrency": "USD", "Tags": {"Project": "jaws"}, "x_Project": "jaws",
-    "x_Component": None, "x_Environment": None, "x_Serverless": True,
+    "x_Component": None, "x_Environment": None, "x_Serverless": True, "x_RunId": "run-7", "x_RunName": "nightly-etl",
+    "x_RunAs": "svc-etl", "x_WorkspaceUrl": "https://dbc-1234.cloud.databricks.com",
     "x_Source": "raw/provider=databricks/source=system-tables/table=usage/billing_period=2026-11/run=20261121T050000Z/part-0.parquet#v1",
 }]
 
